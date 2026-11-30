@@ -97,8 +97,15 @@ budget is two million operations; the 24-layer fixture explicitly allows ten
 million. Exhaustion rejects rather than skipping candidates. See
 [TRANSITION_MODEL.md](TRANSITION_MODEL.md).
 
-Explicit source paths retain the same contact rules. Their endpoints, order
-and direction are preserved on each layer; empty, non-finite, out-of-domain or
+Explicit source paths retain the same contact rules. Each layer's endpoints,
+order and direction are preserved; empty, non-finite, out-of-domain or
 zero-length paths reject. Material bounds can reject separated diagonal paths
 whose interval boxes overlap. Importing native paths does not grant a contact
 exception or bypass the chronological check.
+
+The per-layer planner also requires every upper straight centerline to be
+contained in one collinear preceding-layer centerline (1e-8 mm numerical
+tolerance). This is a restricted virtual support criterion, not a physical
+bead-coverage or load proof. It rejects new lanes, extended endpoints and
+crossings; nested shrinking paths and removed lanes can pass. History remains
+chronological and keeps all previously deposited cells when lanes disappear.

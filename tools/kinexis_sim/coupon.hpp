@@ -26,8 +26,9 @@ struct CouponResult {
     double deposited_filament=0;
     double minimum_interlayer_gap=0,maximum_interlayer_gap=0;
 };
-// Bed-local planar straight paths, repeated unchanged on each configured layer.
+// Bed-local planar straight path, with constant relative flow within the path.
 struct CouponTrack {std::array<double,2> start,end; double volume_scale=1;};
+using CouponLayers=std::vector<std::vector<CouponTrack>>;
 double coupon_fraction(const CouponConfig& config,int layer);
 double coupon_surface(const CouponConfig& config,int layer,double x,double y);
 double coupon_spacing(const CouponConfig& config,int layer,double x,double y);
@@ -37,4 +38,8 @@ CouponConfig read_coupon(const std::string& path);
 CouponResult make_coupon(const Machine& machine,const CouponConfig& config);
 CouponResult make_coupon(const Machine& machine,const CouponConfig& config,
                          const std::vector<CouponTrack>& tracks);
+// Each upper centerline must be contained in one collinear preceding-layer path.
+// This is a virtual path-support gate, not physical bead coverage validation.
+CouponResult make_coupon_layers(const Machine& machine,const CouponConfig& config,
+                                const CouponLayers& layers);
 }

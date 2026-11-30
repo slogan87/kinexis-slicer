@@ -48,7 +48,7 @@ with tempfile.TemporaryDirectory(prefix="kinexis-substrate-") as folder:
             raise RuntimeError("unexpected fit assessment")
         print(name, "model_fit_passed=" + str(expected), "SHA256=" + hashlib.sha256(source.read_bytes()).hexdigest())
         if name == "transition" and native:
-            for mode in ([], ["--object"]):
+            for mode in ([], ["--object"], ["--object-taper"]):
                 result = subprocess.run([native, str(fixtures / "virtual-bed.machine"), str(fixtures / coupon),
                                          str(fixtures / "coupon.scene"), "--fit",
                                          str(fixtures / "substrate-fit.cfg"), str(source), *mode],
@@ -61,4 +61,6 @@ with tempfile.TemporaryDirectory(prefix="kinexis-substrate-") as folder:
                     raise RuntimeError("native fresh-substrate checks missing")
                 if mode and not report["native_planar_flow_preserved"]:
                     raise RuntimeError("native object flow was lost")
+                if not report["centerline_support_checked"] or report["physical_bead_support_validated"]:
+                    raise RuntimeError("unexpected path-support claim")
                 print(report["source"], "paths", len(report["source_paths"]), "tracks", report["material_tracks"], "fresh fit passed")

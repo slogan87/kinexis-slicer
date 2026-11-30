@@ -35,12 +35,29 @@ class NativeInfill(unittest.TestCase):
             self.assertAlmostEqual(scale,1-(1-math.pi/4)*0.2/0.4,places=6)
         self.check_geometry_and_variable_dose(r)
 
+    def test_tapered_object_keeps_actual_layer_paths(self):
+        result=self.run_case(FIXTURES/'transition-coupon.cfg',('--object-taper',))
+        self.assertEqual(result.returncode,0,result.stderr)
+        r=json.loads(result.stdout)
+        self.assertTrue(r['native_planar_flow_preserved'])
+        layers=r['source_layers']
+        self.assertNotEqual(layers[0],layers[-1])
+        for old,new in zip(layers,layers[1:]):
+            self.assertEqual(len(old),len(new))
+            for a,b in zip(old,new):
+                self.assertLess(math.hypot(b[2]-b[0],b[3]-b[1]),math.hypot(a[2]-a[0],a[3]-a[1]))
+        self.check_geometry_and_variable_dose(r)
+
     def check_geometry_and_variable_dose(self,r):
         paths=r['source_paths']
         self.assertGreaterEqual(len(paths),3)
         self.assertEqual(r['layers'],24)
-        self.assertEqual(len(r['warped_tracks']),24*len(paths))
-        self.assertEqual(r['material_tracks'],24*len(paths))
+        self.assertEqual(len(r['source_layers']),24)
+        source=[(k+1,path) for k,layer in enumerate(r['source_layers']) for path in layer]
+        self.assertEqual(len(r['warped_tracks']),len(source))
+        self.assertEqual(r['material_tracks'],len(source))
+        self.assertTrue(r['centerline_support_checked'])
+        self.assertFalse(r['physical_bead_support_validated'])
         self.assertTrue(r['scene_collision_checked'])
         self.assertTrue(r['tip_vs_prior_tracks_checked'])
         self.assertTrue(r['first_interface_fit_checked'])
@@ -51,10 +68,10 @@ class NativeInfill(unittest.TestCase):
         total=0
         for i,track in enumerate(r['warped_tracks']):
             k,x0,y0,z0,x1,y1,z1,e=track
-            self.assertEqual(k,i//len(paths)+1)
-            source=paths[i%len(paths)]
-            scale=r['source_flow_scales'][i%len(paths)]
-            for observed,expected in zip((x0,y0,x1,y1),source):
+            expected_layer,path=source[i]
+            self.assertEqual(k,expected_layer)
+            scale=path[4]
+            for observed,expected in zip((x0,y0,x1,y1),path):
                 self.assertAlmostEqual(observed,expected,places=10)
             beta=(k-1)/23
             for x,y,z in ((x0,y0,z0),(x1,y1,z1)):
@@ -75,7 +92,7 @@ class NativeInfill(unittest.TestCase):
         self.assertAlmostEqual(r['volume_mm3'],total,delta=r['volume_error_bound_mm3'])
 
     def test_unsupported_complete_object_paths_reject(self):
-        for mode,message in [('--object-perimeters','perimeter'),('--object-alternate','layout')]:
+        for mode,message in [('--object-perimeters','perimeter'),('--object-alternate','centerline support')]:
             with self.subTest(mode=mode):
                 result=self.run_case(FIXTURES/'transition-coupon.cfg',(mode,))
                 self.assertNotEqual(result.returncode,0)

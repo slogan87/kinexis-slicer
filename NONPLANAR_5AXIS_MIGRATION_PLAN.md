@@ -427,3 +427,23 @@ relative-flow model, not validation of real curved bead shape or support.
 See the native diagnostic README for commands and restrictions. This remains
 an opt-in software fixture without general model import, production
 GCodeWriter export, GUI settings or physical printer approval.
+
+### Per-layer native paths and tapered object
+
+The adapter now preserves each native layer's paths instead of repeating a
+reference layer. `--object-taper` slices a mesh with 20% narrowing in X and
+passes actual shrinking paths through transition, scene/history and substrate
+fit checks. Every upper centerline must be contained within one collinear
+preceding-layer centerline; new lanes, overhanging endpoints, perpendicular
+crossings, missing or empty layers reject. Disappearing lanes are supported
+without removing their previously deposited material from collision history.
+
+This virtual centerline criterion is reported separately from physical bead
+support, which remains unvalidated. Existing dose, spacing, motion and scene
+gates remain mandatory. Native planar flow and source path order are preserved
+per layer. The taper produces 120 tracks and 31,106 samples, with modeled volume
+157.299089 mm3 and dose error bound 0.075024 mm3. All eleven local standalone
+groups and seven native cases pass, including a freshly sliced substrate.
+
+Production export, arbitrary models/path roles, real bead support and Duet/RRF
+commissioning remain open. Details are in `tools/kinexis_native/README.md`.

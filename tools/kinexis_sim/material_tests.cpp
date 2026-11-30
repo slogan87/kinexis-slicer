@@ -39,6 +39,22 @@ int main() {
         auto imported=make_coupon(machine,transition,source);
         auto imported_stats=check_material(transition,imported,0.2,0.02,transition.material_work_budget);
         check(imported_stats.tracks==48,"imported paths not repeated over all layers");
+        CouponLayers nested(size_t(transition.layers),source);
+        for(size_t k=0;k<nested.size();++k) for(auto& t:nested[k]) {
+            t.start[0]*=1-0.005*k; t.end[0]*=1-0.005*k;
+        }
+        auto nested_motion=make_coupon_layers(machine,transition,nested);
+        check(check_material(transition,nested_motion,0.2,0.02,transition.material_work_budget).tracks==48,
+              "nested per-layer source paths rejected");
+        auto fewer=nested; fewer.back().pop_back();
+        check(check_material(transition,make_coupon_layers(machine,transition,fewer),0.2,0.02,
+                             transition.material_work_budget).tracks==47,"layer path count change was lost");
+        auto unsupported=nested; unsupported[1][0].start[1]+=0.1; unsupported[1][0].end[1]+=0.1;
+        reject([&]{make_coupon_layers(machine,transition,unsupported);},"centerline support");
+        unsupported=nested; unsupported[1][0].start[0]=-9;
+        reject([&]{make_coupon_layers(machine,transition,unsupported);},"centerline support");
+        unsupported=nested; unsupported.pop_back();
+        reject([&]{make_coupon_layers(machine,transition,unsupported);},"source layer count");
         auto scaled=source; for(auto& track:scaled) track.volume_scale=0.8;
         auto scaled_motion=make_coupon(machine,transition,scaled);
         check(check_material(transition,scaled_motion,0.2,0.02,transition.material_work_budget).tracks==48,

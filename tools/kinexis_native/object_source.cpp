@@ -12,7 +12,7 @@ namespace {
 void require(bool value,const char* message) {if(!value) throw std::invalid_argument(message);}
 bool close(double a,double b) {return std::abs(a-b)<=1e-6;}
 }
-std::vector<kinexis::CouponTrack> object_tracks(const kinexis::CouponConfig& c,bool perimeters,bool alternate) {
+kinexis::CouponLayers object_layers(const kinexis::CouponConfig& c,bool perimeters,bool alternate,bool taper) {
     using namespace Slic3r;
     auto config=DynamicPrintConfig::full_print_config_with({
         {"layer_height",c.layer_height},{"first_layer_height",c.layer_height},
@@ -28,6 +28,11 @@ std::vector<kinexis::CouponTrack> object_tracks(const kinexis::CouponConfig& c,b
     Model model;
     auto mesh=make_cube(c.x_max-c.x_min,c.y_max-c.y_min,c.layers*c.layer_height);
     mesh.translate(float(c.x_min),float(c.y_min),0);
+    if(taper) {
+        const double center=(c.x_min+c.x_max)/2,height=c.layers*c.layer_height;
+        for(auto& p:mesh.its.vertices) p.x()=float(center+(p.x()-center)*(1-0.2*p.z()/height));
+        mesh=TriangleMesh(std::move(mesh.its));
+    }
     auto* model_object=model.add_object(); model_object->add_volume(mesh);
     model_object->add_instance()->set_offset(Vec3d(100,100,0));
     Print print;
@@ -41,7 +46,7 @@ std::vector<kinexis::CouponTrack> object_tracks(const kinexis::CouponConfig& c,b
             "native object registration is unsupported");
     require(object.support_layers().empty(),"native support paths are unsupported");
     require(object.layers().size()==size_t(c.layers),"native layer count differs from schedule");
-    std::vector<kinexis::CouponTrack> reference;
+    kinexis::CouponLayers layers;
     size_t k=0;
     for(const auto* layer:object.layers()) {
         ++k;
@@ -73,13 +78,7 @@ std::vector<kinexis::CouponTrack> object_tracks(const kinexis::CouponConfig& c,b
             visit(region->fills());
         }
         require(!tracks.empty(),"native object layer has no paths");
-        if(reference.empty()) reference=tracks;
-        else {
-            require(tracks.size()==reference.size(),"native layer path layout changes");
-            for(size_t i=0;i<tracks.size();++i)
-                require(tracks[i].start==reference[i].start && tracks[i].end==reference[i].end &&
-                        close(tracks[i].volume_scale,reference[i].volume_scale),"native layer path layout/flow changes");
-        }
+        layers.push_back(std::move(tracks));
     }
-    return reference;
+    return layers;
 }

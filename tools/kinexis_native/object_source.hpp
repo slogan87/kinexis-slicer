@@ -1,6 +1,6 @@
 #pragma once
 #include "coupon.hpp"
 
-// Restricted object fixture: all layers must have identical straight sparse fill.
-std::vector<kinexis::CouponTrack> object_tracks(const kinexis::CouponConfig& config,
-                                               bool perimeters,bool alternate);
+// Restricted object fixture; return every layer's straight sparse fill in order.
+kinexis::CouponLayers object_layers(const kinexis::CouponConfig& config,
+                                    bool perimeters,bool alternate,bool taper);

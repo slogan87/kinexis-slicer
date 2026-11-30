@@ -88,6 +88,10 @@ CouponResult make_coupon(const Machine& machine,const CouponConfig& c) {
     return make_coupon(machine,c,tracks);
 }
 CouponResult make_coupon(const Machine& machine,const CouponConfig& c,const std::vector<CouponTrack>& tracks) {
+    need(c.layers>=1 && c.layers<=100,"invalid coupon layer count");
+    return make_coupon_layers(machine,c,CouponLayers(size_t(c.layers),tracks));
+}
+CouponResult make_coupon_layers(const Machine& machine,const CouponConfig& c,const CouponLayers& layers) {
     validate(machine);
     for(double n:{c.curvature_x,c.curvature_y,c.x_min,c.x_max,c.y_min,c.y_max,c.layer_height,
                   c.bead_width,c.filament_diameter,c.bed_lift,c.clearance_z,c.clearance_margin,
@@ -97,14 +101,35 @@ CouponResult make_coupon(const Machine& machine,const CouponConfig& c,const std:
     need(c.curvature_x>=0 && c.curvature_y>=0,"coupon requires a convex quadratic height map");
     need(c.x_min<c.x_max && c.y_min<c.y_max,"invalid coupon bounds");
     need(c.rows>=2 && c.rows<=100 && c.layers>=1 && c.layers<=100,"invalid coupon row/layer count");
-    need(!tracks.empty() && tracks.size()<=100,"invalid source track count");
-    for(const auto& track:tracks) {
-        need(std::isfinite(track.volume_scale) && track.volume_scale>0 && track.volume_scale<=1,
-             "invalid source flow scale");
-        for(const auto& p:{track.start,track.end})
-            need(std::isfinite(p[0]) && std::isfinite(p[1]) && p[0]>=c.x_min && p[0]<=c.x_max &&
-                 p[1]>=c.y_min && p[1]<=c.y_max,"source track outside coupon domain");
-        need(std::hypot(track.end[0]-track.start[0],track.end[1]-track.start[1])>1e-8,"zero-length source track");
+    need(layers.size()==size_t(c.layers),"source layer count differs from schedule");
+    for(const auto& tracks:layers) {
+        need(!tracks.empty() && tracks.size()<=100,"invalid source track count");
+        for(const auto& track:tracks) {
+            need(std::isfinite(track.volume_scale) && track.volume_scale>0 && track.volume_scale<=1,
+                 "invalid source flow scale");
+            for(const auto& p:{track.start,track.end})
+                need(std::isfinite(p[0]) && std::isfinite(p[1]) && p[0]>=c.x_min && p[0]<=c.x_max &&
+                     p[1]>=c.y_min && p[1]<=c.y_max,"source track outside coupon domain");
+            need(std::hypot(track.end[0]-track.start[0],track.end[1]-track.start[1])>1e-8,"zero-length source track");
+        }
+    }
+    // Preserve native layer layouts. Only nested collinear straight centerlines
+    // have established path support in this diagnostic model. No snapping,
+    // dropping paths, or exemption for a crossing at one isolated point.
+    for(size_t k=1;k<layers.size();++k) for(const auto& track:layers[k]) {
+        bool supported=false;
+        for(const auto& old:layers[k-1]) {
+            double dx=old.end[0]-old.start[0],dy=old.end[1]-old.start[1];
+            double length=std::hypot(dx,dy);
+            bool contains=true;
+            for(const auto& p:{track.start,track.end}) {
+                double x=p[0]-old.start[0],y=p[1]-old.start[1];
+                double along=(x*dx+y*dy)/length;
+                contains=contains && std::abs(x*dy-y*dx)/length<=1e-8 && along>=-1e-8 && along<=length+1e-8;
+            }
+            if(contains) {supported=true; break;}
+        }
+        need(supported,"upper source path has no established preceding-layer centerline support");
     }
     need(c.transition_layers==0 || (c.transition_layers>=2 && c.transition_layers<=c.layers),"invalid transition length");
     need(c.material_work_budget>0 && c.material_work_budget<=100000000,"invalid material work budget");
@@ -243,11 +268,11 @@ CouponResult make_coupon(const Machine& machine,const CouponConfig& c,const std:
         move({0,kind,tip,e,pose,planner_layer},false,clear,planner_layer);
     };
     // Park above the first track before changing orientation.
-    Vec3 tip{tracks.front().start[0],tracks.front().start[1],c.clearance_z};
+    Vec3 tip{layers.front().front().start[0],layers.front().front().start[1],c.clearance_z};
     waypoint(tip,{},"travel",0,true);
     waypoint(tip,orientation(1,tip[0],tip[1]),"transition",0,true);
     bool first=true;
-    for(int layer=1;layer<=c.layers;++layer) for(const auto& track:tracks) {
+    for(int layer=1;layer<=c.layers;++layer) for(const auto& track:layers[size_t(layer-1)]) {
         planner_layer=layer;
         double x=track.start[0],y=track.start[1],end_x=track.end[0],end_y=track.end[1];
         if(!first) {

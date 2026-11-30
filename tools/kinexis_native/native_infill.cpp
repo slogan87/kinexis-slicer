@@ -12,7 +12,7 @@
 int main(int argc,char** argv) {
     try {
         if(argc<4) throw std::invalid_argument("usage: kinexis-native-infill MACHINE COUPON SCENE [--object] [--fit FIT_CONFIG PLANAR_GCODE]");
-        bool connected=false,fit_requested=false,object_mode=false,perimeters=false,alternate=false;
+        bool connected=false,fit_requested=false,object_mode=false,perimeters=false,alternate=false,taper=false;
         std::string fit_path,gcode_path;
         for(int i=4;i<argc;++i) {
             std::string flag=argv[i];
@@ -20,6 +20,7 @@ int main(int argc,char** argv) {
             else if(flag=="--object" && !object_mode) object_mode=true;
             else if(flag=="--object-perimeters" && !object_mode) object_mode=perimeters=true;
             else if(flag=="--object-alternate" && !object_mode) object_mode=alternate=true;
+            else if(flag=="--object-taper" && !object_mode) object_mode=taper=true;
             else if(flag=="--fit" && !fit_requested && i+2<argc) {
                 fit_requested=true; fit_path=argv[++i]; gcode_path=argv[++i];
             } else throw std::invalid_argument("unknown, repeated or incomplete native option");
@@ -31,7 +32,8 @@ int main(int argc,char** argv) {
         kinexis::make_coupon(machine,config);
         using namespace Slic3r;
         std::vector<kinexis::CouponTrack> tracks;
-        if(object_mode) tracks=object_tracks(config,perimeters,alternate);
+        kinexis::CouponLayers layers;
+        if(object_mode) layers=object_layers(config,perimeters,alternate,taper);
         else {
             Polygon polygon;
             for(const auto& p:std::vector<Vec2d>{{config.x_min,config.y_min},{config.x_max,config.y_min},
@@ -51,9 +53,11 @@ int main(int argc,char** argv) {
                 tracks.push_back({{unscale<double>(a.x()),unscale<double>(a.y())},
                                   {unscale<double>(b.x()),unscale<double>(b.y())}});
             }
+            layers=kinexis::CouponLayers(size_t(config.layers),tracks);
         }
+        tracks=layers.front();
         // Preserve every path, its direction and native order. No filtering or fabricated rows.
-        const auto motion=kinexis::make_coupon(machine,config,tracks);
+        const auto motion=kinexis::make_coupon_layers(machine,config,layers);
         const auto checked=kinexis::check_scene(machine,config,motion,kinexis::read_scene(argv[3]));
         if(fit_requested) {
             auto fit=kinexis::read_fit(fit_path);
@@ -72,7 +76,17 @@ int main(int argc,char** argv) {
         }
         std::cout<<"],\"source_flow_scales\":[";
         for(size_t i=0;i<tracks.size();++i) {if(i) std::cout<<','; std::cout<<tracks[i].volume_scale;}
-        std::cout<<"],\"native_planar_flow_preserved\":"<<(object_mode?"true":"false")<<",\"warped_tracks\":[";
+        std::cout<<"],\"source_layers\":[";
+        for(size_t k=0;k<layers.size();++k) {
+            if(k) std::cout<<','; std::cout<<'[';
+            for(size_t i=0;i<layers[k].size();++i) {
+                if(i) std::cout<<','; const auto& t=layers[k][i];
+                std::cout<<'['<<t.start[0]<<','<<t.start[1]<<','<<t.end[0]<<','<<t.end[1]<<','<<t.volume_scale<<']';
+            }
+            std::cout<<']';
+        }
+        std::cout<<"],\"centerline_support_checked\":true,\"physical_bead_support_validated\":false"
+            <<",\"native_planar_flow_preserved\":"<<(object_mode?"true":"false")<<",\"warped_tracks\":[";
         size_t run=0;
         for(size_t i=1;i<motion.samples.size();++i) if(motion.samples[i].kind=="extrusion") {
             const auto& a=motion.samples[i-1];

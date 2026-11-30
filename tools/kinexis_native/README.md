@@ -51,17 +51,40 @@ Add `--object` to create a rectangular mesh and process it through `Print` and
 `PrintObject` using explicit 20% aligned rectilinear infill, no perimeters and
 no top/bottom solid layers. All extrusion leaves are visited in collection
 order. Only ordinary internal infill with matching width/height and canonical
-rounded-bead native flow is supported. Every layer must have identical paths,
-directions and flow. Nothing is filtered out to achieve that condition.
+rounded-bead native flow is supported. Every layer's actual paths, directions
+and flow are preserved. Upper paths must have established centerline support
+from the preceding layer, as described below. Nothing is filtered out to pass.
 Instance translation is explicitly 100,100; paths map back into the bed-local
 model frame, matching the substrate fit registration. Variable layer heights,
-perimeters, thin paths, supports, turns and changing layouts reject. Negative
+perimeters, thin paths, native support extrusions and turns reject. Negative
 controls are `--object-perimeters` and `--object-alternate`.
 
 The object fixture supplies five paths per layer: 120 tracks and 38,878 samples.
 Modeled transition volume is 177.167731 mm³ with error bound 0.082198 mm³.
-Six native regression cases check both source stages and rejection controls;
-the optional fresh-substrate regression checks both stages too.
+Seven native regression cases check both source stages, a taper and rejection
+controls; the optional fresh-substrate regression checks all three cases too.
+
+## Per-layer paths and taper
+
+`--object-taper` slices a mesh whose X width decreases by 20% from bottom to
+top. It supplies each native layer's paths directly to `make_coupon_layers`,
+rather than repeating a reference layer. Track counts, order, endpoints and
+flow may differ by layer. The taper fixture produces 120 tracks and 31,106
+samples, with modeled volume 157.299089 mm³ and dose bound 0.075024 mm³.
+
+The bounded support gate requires both endpoints of every upper straight path
+to lie on and within one preceding-layer straight path. Collinearity and
+longitudinal containment use a 1e-8 mm numerical tolerance; no paths are snapped
+or extended. This admits shrinking centerlines and disappearing lanes. It
+rejects a new lane, an overhanging endpoint, or a perpendicular crossing that
+only has support at one point. Multiple prior paths are not merged to infer
+coverage. Empty layers and mismatched layer counts also reject.
+
+`centerline_support_checked: true` describes this virtual geometric criterion.
+`physical_bead_support_validated: false` remains explicit: finite bead shape,
+pressure, load and actual support coverage are not established by it. All
+existing spacing, dose, cleared-travel and chronological collision gates remain
+mandatory. Alternating native infill fails the centerline gate.
 
 For each native path, rho=source_mm3_per_mm/(width*layer_height), about 0.892699
 here. The planner multiplies its rectangular-model dose and quadrature bound
@@ -72,14 +95,16 @@ rounded bead shapes, pressure behavior or support coverage. Flow is constant
 within a track and constrained to 0<rho<=1. The original geometry-only mode
 retains rho=1 and reports `native_planar_flow_preserved: false`.
 
-JSON `source_paths` rows are [x0,y0,x1,y1], `source_flow_scales` contains rho,
+JSON `source_paths` rows are [x0,y0,x1,y1], `source_flow_scales` contains rho
+for the first layer. `source_layers` contains all layers in order, with each
+path stored as [x0,y0,x1,y1,rho],
 and `warped_tracks` rows are [layer,x0,y0,z0,x1,y1,z1,filament_mm]. These are
 collection-order paths; GCodeWriter travel, sorting and retraction are replaced
 by the bounded diagnostic planner's cleared travel and retiming.
 
 This connects native infill and one restricted sliced object to validated motion
 diagnostics. Arbitrary model import, general perimeters, joined infill,
-layer-varying patterns, GUI settings and GCodeWriter firmware output remain open.
+general layer patterns, GUI settings and GCodeWriter firmware output remain open.
 The fixture remains sparse and uses a virtual bed model. Physical registration,
 real linkage calibration and commissioning remain open; `printer_safe` and
 `firmware_exported` remain false. Extending supported path roles requires new
