@@ -39,17 +39,48 @@ run without the PrusaSlicer dependencies. Native CI opts into this target.
 The default transition fixture produces three native paths, 72 deposited tracks
 over 24 layers, and 25,462 motion samples. Modeled volume is 119.103885 mm³
 with an integration bound of 0.049330 mm³; conservative planned spacing remains
-0.177368–0.247342 mm. Four native regression cases pass locally, including the
+0.177368–0.247342 mm. Native regression cases include the
 stored planar substrate fit and rejection controls. To include a freshly sliced
 substrate, configure the separate standalone build with both
 `KINEXIS_SLICER_EXECUTABLE` and `KINEXIS_NATIVE_INFILL_EXECUTABLE`; its
 `fresh-substrate-assessment` then checks the actual imported footprint too.
 
-This connects the native infill stage to validated motion diagnostics. It does
-not yet process a complete Print/PrintObject, model slicing, perimeters, joined
-infill, layer-varying patterns, GUI settings or GCodeWriter firmware output.
+## Sliced rectangular object
+
+Add `--object` to create a rectangular mesh and process it through `Print` and
+`PrintObject` using explicit 20% aligned rectilinear infill, no perimeters and
+no top/bottom solid layers. All extrusion leaves are visited in collection
+order. Only ordinary internal infill with matching width/height and canonical
+rounded-bead native flow is supported. Every layer must have identical paths,
+directions and flow. Nothing is filtered out to achieve that condition.
+Instance translation is explicitly 100,100; paths map back into the bed-local
+model frame, matching the substrate fit registration. Variable layer heights,
+perimeters, thin paths, supports, turns and changing layouts reject. Negative
+controls are `--object-perimeters` and `--object-alternate`.
+
+The object fixture supplies five paths per layer: 120 tracks and 38,878 samples.
+Modeled transition volume is 177.167731 mm³ with error bound 0.082198 mm³.
+Six native regression cases check both source stages and rejection controls;
+the optional fresh-substrate regression checks both stages too.
+
+For each native path, rho=source_mm3_per_mm/(width*layer_height), about 0.892699
+here. The planner multiplies its rectangular-model dose and quadrature bound
+by rho, preserving native volume exactly in the flat planar limit. Collision
+envelopes retain the full nominal width/depth; they never shrink with rho.
+This constant relative-flow model on curved layers does not establish real
+rounded bead shapes, pressure behavior or support coverage. Flow is constant
+within a track and constrained to 0<rho<=1. The original geometry-only mode
+retains rho=1 and reports `native_planar_flow_preserved: false`.
+
+JSON `source_paths` rows are [x0,y0,x1,y1], `source_flow_scales` contains rho,
+and `warped_tracks` rows are [layer,x0,y0,z0,x1,y1,z1,filament_mm]. These are
+collection-order paths; GCodeWriter travel, sorting and retraction are replaced
+by the bounded diagnostic planner's cleared travel and retiming.
+
+This connects native infill and one restricted sliced object to validated motion
+diagnostics. Arbitrary model import, general perimeters, joined infill,
+layer-varying patterns, GUI settings and GCodeWriter firmware output remain open.
 The fixture remains sparse and uses a virtual bed model. Physical registration,
 real linkage calibration and commissioning remain open; `printer_safe` and
-`firmware_exported` remain false. Next integration should preserve extrusion
-roles and flow through a complete native object toolpath, rejecting unsupported
-roles explicitly before adding more contact models.
+`firmware_exported` remain false. Extending supported path roles requires new
+contact and flow checks before broader jobs can pass.

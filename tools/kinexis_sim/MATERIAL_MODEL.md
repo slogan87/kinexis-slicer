@@ -5,6 +5,12 @@ raster tracks and bounded linear machine-axis interpolation. It is a virtual
 local-tangent bead model, not measured bead physics or a general mesh/infill
 collision engine. `printer_safe` remains false.
 
+Imported native paths may carry a constant relative volume scale rho in (0,1].
+Dose and its integration bound scale by rho; collision envelopes retain full
+nominal width/depth. Metadata changes within a track reject. This preserves
+native planar dose while retaining a conservative virtual material envelope;
+it does not guarantee real bead shape or support coverage at the reduced dose.
+
 ## Chronology and bead bounds
 
 Each deposition interval is checked against the **existing** material history.

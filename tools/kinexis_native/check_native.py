@@ -12,16 +12,30 @@ FIXTURES=Path(__file__).resolve().parent.parent/'kinexis_sim'/'fixtures'
 
 
 class NativeInfill(unittest.TestCase):
-    def run_case(self,config):
+    def run_case(self,config,extra=()):
         return subprocess.run([EXE,str(FIXTURES/'virtual-bed.machine'),str(config),
                                str(FIXTURES/'coupon.scene'),'--fit',str(FIXTURES/'substrate-fit.cfg'),
-                               str(FIXTURES/'substrate-flat-005.gcode')],capture_output=True,text=True,timeout=45)
+                               str(FIXTURES/'substrate-flat-005.gcode'),*extra],capture_output=True,text=True,timeout=45)
 
     def test_native_geometry_and_variable_dose(self):
         result=self.run_case(FIXTURES/'transition-coupon.cfg')
         self.assertEqual(result.returncode,0,result.stderr)
         r=json.loads(result.stdout)
         self.assertEqual(r['source'],'libslic3r::FillAlignedRectilinear')
+        self.assertFalse(r['native_planar_flow_preserved'])
+        self.check_geometry_and_variable_dose(r)
+
+    def test_complete_object_geometry_and_flow(self):
+        result=self.run_case(FIXTURES/'transition-coupon.cfg',('--object',))
+        self.assertEqual(result.returncode,0,result.stderr)
+        r=json.loads(result.stdout)
+        self.assertEqual(r['source'],'libslic3r::PrintObject')
+        self.assertTrue(r['native_planar_flow_preserved'])
+        for scale in r['source_flow_scales']:
+            self.assertAlmostEqual(scale,1-(1-math.pi/4)*0.2/0.4,places=6)
+        self.check_geometry_and_variable_dose(r)
+
+    def check_geometry_and_variable_dose(self,r):
         paths=r['source_paths']
         self.assertGreaterEqual(len(paths),3)
         self.assertEqual(r['layers'],24)
@@ -39,6 +53,7 @@ class NativeInfill(unittest.TestCase):
             k,x0,y0,z0,x1,y1,z1,e=track
             self.assertEqual(k,i//len(paths)+1)
             source=paths[i%len(paths)]
+            scale=r['source_flow_scales'][i%len(paths)]
             for observed,expected in zip((x0,y0,x1,y1),source):
                 self.assertAlmostEqual(observed,expected,places=10)
             beta=(k-1)/23
@@ -50,12 +65,22 @@ class NativeInfill(unittest.TestCase):
                 x,y=x0+t*dx,y0+t*dy
                 gx,gy=beta*0.01*x,beta*0.005*y
                 gap=0.2+(0 if k==1 else 1/23)*(0.005*x*x+0.0025*y*y)
-                return 0.4*gap*math.hypot(length,gx*dx+gy*dy)/math.sqrt(1+gx*gx+gy*gy)
+                return scale*0.4*gap*math.hypot(length,gx*dx+gy*dy)/math.sqrt(1+gx*gx+gy*gy)
             n=200
             v=(density(0)+density(1)+sum((4 if j%2 else 2)*density(j/n) for j in range(1,n)))/(3*n)
             total+=v
             self.assertAlmostEqual(e*math.pi*1.75**2/4,v,delta=r['volume_error_bound_mm3'])
+            if k==1:
+                self.assertAlmostEqual(e*math.pi*1.75**2/4,scale*0.4*0.2*length,places=7)
         self.assertAlmostEqual(r['volume_mm3'],total,delta=r['volume_error_bound_mm3'])
+
+    def test_unsupported_complete_object_paths_reject(self):
+        for mode,message in [('--object-perimeters','perimeter'),('--object-alternate','layout')]:
+            with self.subTest(mode=mode):
+                result=self.run_case(FIXTURES/'transition-coupon.cfg',(mode,))
+                self.assertNotEqual(result.returncode,0)
+                self.assertIn(message,result.stderr)
+                self.assertEqual(result.stdout,'')
 
     def test_native_failure_emits_no_success(self):
         original=(FIXTURES/'transition-coupon.cfg').read_text()

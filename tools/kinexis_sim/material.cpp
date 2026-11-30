@@ -59,7 +59,7 @@ MaterialResult check_material(const CouponConfig& c,const CouponResult& motion,d
     bool in_track=false,departure=false;
     size_t track=0,last_track=0;
     Vec3 direction{},last_tip{}; Pose last_pose{};
-    double track_layer=0,debt=0;
+    double track_layer=0,track_scale=1,debt=0;
     for(size_t i=0;i<motion.frames.size();++i) {
         spend(); ++result.intervals_checked;
         const auto& a=motion.frames[i?i-1:0].source; const auto& b=motion.frames[i].source;
@@ -81,6 +81,7 @@ MaterialResult check_material(const CouponConfig& c,const CouponResult& motion,d
         double gap_max=deposit?std::max(coupon_spacing(c,layer_id,a.tip[0],a.tip[1]),
                                       coupon_spacing(c,layer_id,b.tip[0],b.tip[1])):0;
         if(deposit) {
+            need(std::isfinite(b.volume_scale) && b.volume_scale>0 && b.volume_scale<=1,where+"invalid source flow scale");
             need(de>0 && length>0 && debt<=epsilon,where+"deposition requires recovered E and nonzero XY motion");
             double layer=layer_id*c.layer_height;
             need(close(a.tip[2],coupon_surface(c,layer_id,a.tip[0],a.tip[1])) &&
@@ -92,20 +93,20 @@ MaterialResult check_material(const CouponConfig& c,const CouponResult& motion,d
                      where+"deposition pose does not match the surface normal");
             }
             if(!in_track) {
-                track=++result.tracks; direction={dx/length,dy/length,0}; track_layer=layer;
+                track=++result.tracks; direction={dx/length,dy/length,0}; track_layer=layer; track_scale=b.volume_scale;
             } else {
-                need(close(layer,track_layer) && dx*direction[0]+dy*direction[1]>0 &&
+                need(close(layer,track_layer) && close(b.volume_scale,track_scale) && dx*direction[0]+dy*direction[1]>0 &&
                      std::abs(dx*direction[1]-dy*direction[0])<=epsilon,
-                     where+"track reversal/turn or layer change is unsupported");
+                     where+"track reversal/turn, layer or source flow change is unsupported");
             }
             double gx=fraction*c.curvature_x*(a.tip[0]+b.tip[0]),gy=fraction*c.curvature_y*(a.tip[1]+b.tip[1]);
             double midpoint_gap=coupon_spacing(c,layer_id,(a.tip[0]+b.tip[0])/2,(a.tip[1]+b.tip[1])/2);
-            double estimate=c.bead_width*midpoint_gap*std::hypot(length,gx*dx+gy*dy)/std::sqrt(1+gx*gx+gy*gy);
+            double estimate=b.volume_scale*c.bead_width*midpoint_gap*std::hypot(length,gx*dx+gy*dy)/std::sqrt(1+gx*gx+gy*gy);
             double grad_delta=fraction*std::hypot(2*c.curvature_x*dx,2*c.curvature_y*dy);
             double full_gradient=std::max(std::hypot(2*c.curvature_x*a.tip[0],2*c.curvature_y*a.tip[1]),
                                           std::hypot(2*c.curvature_x*b.tip[0],2*c.curvature_y*b.tip[1]));
             double delta_fraction=fraction-coupon_fraction(c,layer_id-1);
-            double uncertainty=c.bead_width*(delta_fraction*full_gradient*length*length*std::sqrt(2.0)+
+            double uncertainty=b.volume_scale*c.bead_width*(delta_fraction*full_gradient*length*length*std::sqrt(2.0)+
                 gap_max*length*grad_delta*(1+std::sqrt(2.0)))/4;
             double volume=de*pi*square(c.filament_diameter)/4;
             need(std::isfinite(volume) && std::isfinite(uncertainty) &&

@@ -27,7 +27,7 @@ struct CouponResult {
     double minimum_interlayer_gap=0,maximum_interlayer_gap=0;
 };
 // Bed-local planar straight paths, repeated unchanged on each configured layer.
-struct CouponTrack {std::array<double,2> start,end;};
+struct CouponTrack {std::array<double,2> start,end; double volume_scale=1;};
 double coupon_fraction(const CouponConfig& config,int layer);
 double coupon_surface(const CouponConfig& config,int layer,double x,double y);
 double coupon_spacing(const CouponConfig& config,int layer,double x,double y);

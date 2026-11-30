@@ -99,6 +99,8 @@ CouponResult make_coupon(const Machine& machine,const CouponConfig& c,const std:
     need(c.rows>=2 && c.rows<=100 && c.layers>=1 && c.layers<=100,"invalid coupon row/layer count");
     need(!tracks.empty() && tracks.size()<=100,"invalid source track count");
     for(const auto& track:tracks) {
+        need(std::isfinite(track.volume_scale) && track.volume_scale>0 && track.volume_scale<=1,
+             "invalid source flow scale");
         for(const auto& p:{track.start,track.end})
             need(std::isfinite(p[0]) && std::isfinite(p[1]) && p[0]>=c.x_min && p[0]<=c.x_max &&
                  p[1]>=c.y_min && p[1]<=c.y_max,"source track outside coupon domain");
@@ -189,7 +191,7 @@ CouponResult make_coupon(const Machine& machine,const CouponConfig& c,const std:
             double gap_max=deposit?std::max(coupon_spacing(c,layer,a.tip[0],a.tip[1]),coupon_spacing(c,layer,b.tip[0],b.tip[1])):0;
             double delta_fraction=deposit?fraction-coupon_fraction(c,layer-1):0;
             double full_gradient=std::max(slope_norm(a.tip[0],a.tip[1]),slope_norm(b.tip[0],b.tip[1]));
-            double volume_bound=deposit?c.bead_width*(delta_fraction*full_gradient*length*length*std::sqrt(2.0)+
+            double volume_bound=deposit?destination.volume_scale*c.bead_width*(delta_fraction*full_gradient*length*length*std::sqrt(2.0)+
                 gap_max*length*d*(1+std::sqrt(2.0)))/4:0;
             for(double n:{position_bound,alignment_bound,volume_bound}) need(std::isfinite(n),"coupon bound overflow");
             if(position_bound>c.position_tolerance || alignment_bound>c.alignment_tolerance_deg ||
@@ -211,7 +213,7 @@ CouponResult make_coupon(const Machine& machine,const CouponConfig& c,const std:
             if(deposit) {
                 double x=(a.tip[0]+b.tip[0])/2,y=(a.tip[1]+b.tip[1])/2;
                 double gx=2*fraction*c.curvature_x*x,gy=2*fraction*c.curvature_y*y;
-                double volume=c.bead_width*coupon_spacing(c,layer,x,y)*
+                double volume=destination.volume_scale*c.bead_width*coupon_spacing(c,layer,x,y)*
                     std::hypot(length,gx*dx+gy*dy)/std::sqrt(1+gx*gx+gy*gy);
                 need(std::isfinite(volume) && volume>=0,"invalid deposited volume");
                 out.volume+=volume; out.volume_error_bound+=volume_bound;
@@ -259,7 +261,7 @@ CouponResult make_coupon(const Machine& machine,const CouponConfig& c,const std:
         tip={x,y,coupon_surface(c,layer,x,y)};
         waypoint(tip,orientation(layer,x,y),"lift",out.samples.back().extrusion,false);
         if(!first) waypoint(tip,orientation(layer,x,y),"transition",out.samples.back().extrusion+c.retract,false);
-        move({0,"extrusion",{end_x,end_y,coupon_surface(c,layer,end_x,end_y)},0,orientation(layer,end_x,end_y),layer},true,false,layer);
+        move({0,"extrusion",{end_x,end_y,coupon_surface(c,layer,end_x,end_y)},0,orientation(layer,end_x,end_y),layer,track.volume_scale},true,false,layer);
         first=false;
     }
     auto last=out.samples.back();

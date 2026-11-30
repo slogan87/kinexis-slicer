@@ -2,6 +2,7 @@
 #include "libslic3r/Surface.hpp"
 #include "scene.hpp"
 #include "fit.hpp"
+#include "object_source.hpp"
 #include <cmath>
 #include <fstream>
 #include <iomanip>
@@ -10,53 +11,68 @@
 
 int main(int argc,char** argv) {
     try {
-        bool connected=argc==5 && std::string(argv[4])=="--connected";
-        bool fit_requested=argc==7 && std::string(argv[4])=="--fit";
-        if(argc!=4 && !connected && !fit_requested)
-            throw std::invalid_argument("usage: kinexis-native-infill MACHINE COUPON SCENE [--connected | --fit FIT_CONFIG PLANAR_GCODE]");
+        if(argc<4) throw std::invalid_argument("usage: kinexis-native-infill MACHINE COUPON SCENE [--object] [--fit FIT_CONFIG PLANAR_GCODE]");
+        bool connected=false,fit_requested=false,object_mode=false,perimeters=false,alternate=false;
+        std::string fit_path,gcode_path;
+        for(int i=4;i<argc;++i) {
+            std::string flag=argv[i];
+            if(flag=="--connected" && !connected) connected=true;
+            else if(flag=="--object" && !object_mode) object_mode=true;
+            else if(flag=="--object-perimeters" && !object_mode) object_mode=perimeters=true;
+            else if(flag=="--object-alternate" && !object_mode) object_mode=alternate=true;
+            else if(flag=="--fit" && !fit_requested && i+2<argc) {
+                fit_requested=true; fit_path=argv[++i]; gcode_path=argv[++i];
+            } else throw std::invalid_argument("unknown, repeated or incomplete native option");
+        }
+        if(connected && object_mode) throw std::invalid_argument("connected object mode is unsupported");
         const auto machine=kinexis::read_machine(argv[1]);
         const auto config=kinexis::read_coupon(argv[2]);
         // Validate the domain and schedule before passing dimensions into native scaled geometry.
         kinexis::make_coupon(machine,config);
         using namespace Slic3r;
-        Polygon polygon;
-        for(const auto& p:std::vector<Vec2d>{{config.x_min,config.y_min},{config.x_max,config.y_min},
-                                          {config.x_max,config.y_max},{config.x_min,config.y_max}})
-            polygon.points.emplace_back(scale_(p.x()),scale_(p.y()));
-        Surface surface(stInternal,ExPolygon(polygon));
-        FillAlignedRectilinear fill;
-        fill.layer_id=0; fill.z=config.layer_height; fill.spacing=config.bead_width;
-        fill.overlap=0; fill.angle=0;
-        fill.bounding_box=polygon.bounding_box();
-        FillParams params;
-        params.density=0.2f;
-        if(!connected) {params.anchor_length=0; params.anchor_length_max=0;}
-        auto paths=fill.fill_surface(&surface,params);
         std::vector<kinexis::CouponTrack> tracks;
-        for(const auto& path:paths) {
-            if(path.points.size()!=2) throw std::invalid_argument("native path turns/joins are unsupported");
-            const auto& a=path.points.front(); const auto& b=path.points.back();
-            tracks.push_back({{unscale<double>(a.x()),unscale<double>(a.y())},
-                              {unscale<double>(b.x()),unscale<double>(b.y())}});
+        if(object_mode) tracks=object_tracks(config,perimeters,alternate);
+        else {
+            Polygon polygon;
+            for(const auto& p:std::vector<Vec2d>{{config.x_min,config.y_min},{config.x_max,config.y_min},
+                                              {config.x_max,config.y_max},{config.x_min,config.y_max}})
+                polygon.points.emplace_back(scale_(p.x()),scale_(p.y()));
+            Surface surface(stInternal,ExPolygon(polygon));
+            FillAlignedRectilinear fill;
+            fill.layer_id=0; fill.z=config.layer_height; fill.spacing=config.bead_width;
+            fill.overlap=0; fill.angle=0;
+            fill.bounding_box=polygon.bounding_box();
+            FillParams params;
+            params.density=0.2f;
+            if(!connected) {params.anchor_length=0; params.anchor_length_max=0;}
+            for(const auto& path:fill.fill_surface(&surface,params)) {
+                if(path.points.size()!=2) throw std::invalid_argument("native path turns/joins are unsupported");
+                const auto& a=path.points.front(); const auto& b=path.points.back();
+                tracks.push_back({{unscale<double>(a.x()),unscale<double>(a.y())},
+                                  {unscale<double>(b.x()),unscale<double>(b.y())}});
+            }
         }
         // Preserve every path, its direction and native order. No filtering or fabricated rows.
         const auto motion=kinexis::make_coupon(machine,config,tracks);
         const auto checked=kinexis::check_scene(machine,config,motion,kinexis::read_scene(argv[3]));
         if(fit_requested) {
-            auto fit=kinexis::read_fit(argv[5]);
-            std::ifstream in(argv[6],std::ios::binary);
+            auto fit=kinexis::read_fit(fit_path);
+            std::ifstream in(gcode_path,std::ios::binary);
             if(!in) throw std::invalid_argument("cannot open planar substrate G-code");
             std::string bytes((std::istreambuf_iterator<char>(in)),std::istreambuf_iterator<char>());
             auto report=kinexis::check_substrate_fit(config,motion,kinexis::decode_gcode(bytes,fit.home),fit);
             if(!report.passed_fit()) throw std::invalid_argument("native first-interface fit failed or unresolved");
         }
-        std::cout<<std::setprecision(17)<<"{\"source\":\"libslic3r::FillAlignedRectilinear\",\"source_paths\":[";
+        std::cout<<std::setprecision(17)<<"{\"source\":\""<<(object_mode?"libslic3r::PrintObject":"libslic3r::FillAlignedRectilinear")
+            <<"\",\"source_paths\":[";
         for(size_t i=0;i<tracks.size();++i) {
             if(i) std::cout<<',';
             const auto& t=tracks[i];
             std::cout<<'['<<t.start[0]<<','<<t.start[1]<<','<<t.end[0]<<','<<t.end[1]<<']';
         }
-        std::cout<<"],\"warped_tracks\":[";
+        std::cout<<"],\"source_flow_scales\":[";
+        for(size_t i=0;i<tracks.size();++i) {if(i) std::cout<<','; std::cout<<tracks[i].volume_scale;}
+        std::cout<<"],\"native_planar_flow_preserved\":"<<(object_mode?"true":"false")<<",\"warped_tracks\":[";
         size_t run=0;
         for(size_t i=1;i<motion.samples.size();++i) if(motion.samples[i].kind=="extrusion") {
             const auto& a=motion.samples[i-1];

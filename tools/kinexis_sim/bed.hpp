@@ -25,6 +25,7 @@ struct Sample {
     double extrusion;
     Pose pose;
     int layer=0;
+    double volume_scale=1;
 };
 struct Frame { Sample source; Vec3 tip; Vec3 actuators; Pose reconstructed; };
 void validate(const Machine& machine);

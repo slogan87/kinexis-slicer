@@ -39,6 +39,29 @@ int main() {
         auto imported=make_coupon(machine,transition,source);
         auto imported_stats=check_material(transition,imported,0.2,0.02,transition.material_work_budget);
         check(imported_stats.tracks==48,"imported paths not repeated over all layers");
+        auto scaled=source; for(auto& track:scaled) track.volume_scale=0.8;
+        auto scaled_motion=make_coupon(machine,transition,scaled);
+        check(check_material(transition,scaled_motion,0.2,0.02,transition.material_work_budget).tracks==48,
+              "source flow scale rejected");
+        check(std::abs(scaled_motion.volume-0.8*imported.volume)<=
+              scaled_motion.volume_error_bound+0.8*imported.volume_error_bound,"source flow scale not applied to dose");
+        auto invalid_scale=source; invalid_scale[0].volume_scale=0;
+        reject([&]{make_coupon(machine,transition,invalid_scale);},"source flow scale");
+        invalid_scale[0].volume_scale=2;
+        reject([&]{make_coupon(machine,transition,invalid_scale);},"source flow scale");
+        size_t scaled_first=0;
+        while(scaled_motion.frames.at(scaled_first).source.kind!="extrusion") ++scaled_first;
+        scaled_motion.frames[scaled_first].source.volume_scale=0;
+        reject([&]{check_material(transition,scaled_motion,0.2,0.02,transition.material_work_budget);},"source flow scale");
+        scaled_motion.frames[scaled_first].source.volume_scale=0.9;
+        reject([&]{check_material(transition,scaled_motion,0.2,0.02,transition.material_work_budget);},"E disagrees");
+        scaled_motion.frames[scaled_first].source.volume_scale=0.8;
+        for(size_t i=scaled_first+1;i<scaled_motion.frames.size();++i)
+            if(scaled_motion.frames[i].source.kind=="extrusion" && scaled_motion.frames[i-1].source.kind=="extrusion") {
+                scaled_motion.frames[i].source.volume_scale=0.7;
+                reject([&]{check_material(transition,scaled_motion,0.2,0.02,transition.material_work_budget);},"source flow change");
+                break;
+            }
         std::vector<CouponTrack> diagonal={{{-8,-3},{-4,-2}},{{4,3},{8,2}}};
         auto diagonal_motion=make_coupon(machine,transition,diagonal);
         check(check_material(transition,diagonal_motion,0.2,0.02,transition.material_work_budget).tracks==48,

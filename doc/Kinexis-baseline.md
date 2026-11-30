@@ -198,3 +198,23 @@ Local verification passed all eleven standalone groups, including native path
 fit against a freshly sliced substrate, plus four native integration cases.
 The fixture preserves three native paths across 24 layers (72 tracks and
 25,462 motion samples); modeled volume is 119.103885 mm³.
+
+### Restricted sliced-object bridge
+
+The native diagnostic now has `--object`: a rectangular mesh is processed
+through Print/PrintObject with explicit 20% aligned sparse infill. All layer
+extrusion leaves are checked for supported roles, width, height, registration
+and native rounded-bead flow. Every layer must have identical straight paths
+in collection order. Perimeters, supports, thin paths, turns and changing
+layouts reject; no path is filtered to make a job pass.
+
+The native source supplies five paths per layer, giving 120 tracks over 24
+layers and 38,878 retimed samples. A relative flow ratio of about 0.892699
+preserves native planar volume; curved dose and its error bound use that same
+ratio while collision envelopes keep full nominal bead dimensions. Modeled
+volume is 177.167731 mm3 with error bound 0.082198 mm3. This is an explicit
+relative-flow model, not validation of real curved bead shape or support.
+
+See the native diagnostic README for commands and restrictions. This remains
+an opt-in software fixture without general model import, production
+GCodeWriter export, GUI settings or physical printer approval.

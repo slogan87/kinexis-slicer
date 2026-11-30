@@ -94,9 +94,13 @@ synchronization remain unmodeled. The final full simulator replay is mandatory.
 See [TRANSITION_MODEL.md](TRANSITION_MODEL.md) for the schedule and spacing
 footprint bound. At fixed layer fraction beta, scale curvature derivatives by
 beta. For planar path length L, gradient G, direction v and variable gap g,
-the volume density is w*g*sqrt(L²+(G dot v)²)/sqrt(1+|G|²). The midpoint
+the volume density is w*g*sqrt(LÂ²+(G dot v)Â²)/sqrt(1+|G|Â²). The midpoint
 error bound adds the gap derivative term:
 
-`w*(delta_beta*full_gradient*L²*sqrt(2) + gap_max*L*gradient_change*(1+sqrt(2)))/4`.
+`w*(delta_beta*full_gradient*LÂ²*sqrt(2) + gap_max*L*gradient_change*(1+sqrt(2)))/4`.
 
 The existing constant-gap expression is recovered when delta_beta=0.
+
+For an imported path with constant relative flow rho in (0,1], both the dose
+and its integration error bound multiply by rho. Position, spacing and collision
+bounds retain the nominal bead width/depth and do not scale down.
