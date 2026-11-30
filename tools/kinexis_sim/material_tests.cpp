@@ -35,6 +35,25 @@ int main() {
         reject([&]{check_material(transition,changed,0.2,0.02,transition.material_work_budget);},"explicit layer metadata");
         changed.frames[first].source.layer=2;
         reject([&]{check_material(transition,changed,0.2,0.02,transition.material_work_budget);},"configured curved layer");
+        std::vector<CouponTrack> source={{{-8,-3},{8,-3}},{{8,3},{-8,3}}};
+        auto imported=make_coupon(machine,transition,source);
+        auto imported_stats=check_material(transition,imported,0.2,0.02,transition.material_work_budget);
+        check(imported_stats.tracks==48,"imported paths not repeated over all layers");
+        std::vector<CouponTrack> diagonal={{{-8,-3},{-4,-2}},{{4,3},{8,2}}};
+        auto diagonal_motion=make_coupon(machine,transition,diagonal);
+        check(check_material(transition,diagonal_motion,0.2,0.02,transition.material_work_budget).tracks==48,
+              "diagonal source paths rejected");
+        diagonal={{{-8,-3},{8,1}},{{8,3},{-8,-1}}};
+        auto unresolved=make_coupon(machine,transition,diagonal);
+        reject([&]{check_material(transition,unresolved,0.2,0.02,transition.material_work_budget);},"prior material");
+        reject([&]{make_coupon(machine,transition,{});},"source track count");
+        auto invalid=source; invalid[0].end=invalid[0].start;
+        reject([&]{make_coupon(machine,transition,invalid);},"zero-length source track");
+        invalid=source; invalid[0].start[0]=transition.x_min-1;
+        reject([&]{make_coupon(machine,transition,invalid);},"outside coupon domain");
+        invalid=source; invalid[1]=invalid[0];
+        auto duplicate=make_coupon(machine,transition,invalid);
+        reject([&]{check_material(transition,duplicate,0.2,0.02,transition.material_work_budget);},"prior material");
         c.curvature_x=c.curvature_y=0; c.bed_lift=0;
         double e_per_mm=c.bead_width*c.layer_height/(3.14159265358979323846*c.filament_diameter*c.filament_diameter/4);
         std::vector<Sample> path;

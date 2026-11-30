@@ -63,7 +63,10 @@ jobs:
           key: ${{ steps.deps-cache.outputs.cache-primary-key }}
       - name: Configure desktop app and tests
         shell: pwsh
-        run: ./scripts/kinexis-build.ps1 -Stage Configure -Jobs 2
+        run: |
+          ./scripts/kinexis-build.ps1 -Stage Configure -Jobs 2
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake -S . -B build/kinexis-baseline -DKINEXIS_NATIVE_DIAGNOSTICS=ON -Wno-dev
       - name: Build desktop app and tests
         shell: pwsh
         run: ./scripts/kinexis-build.ps1 -Stage Build -Jobs 2
@@ -72,7 +75,7 @@ jobs:
         run: ./scripts/kinexis-build.ps1 -Stage Test -Jobs 2
       - name: Configure planar replay integration
         shell: pwsh
-        run: cmake -S tools/kinexis_sim -B build/kinexis-sim "-DKINEXIS_SLICER_EXECUTABLE=${{ github.workspace }}/build/kinexis-baseline/src/Release/prusa-slicer-console.exe"
+        run: cmake -S tools/kinexis_sim -B build/kinexis-sim "-DKINEXIS_SLICER_EXECUTABLE=${{ github.workspace }}/build/kinexis-baseline/src/Release/prusa-slicer-console.exe" "-DKINEXIS_NATIVE_INFILL_EXECUTABLE=${{ github.workspace }}/build/kinexis-baseline/tools/kinexis_native/Release/kinexis-native-infill.exe"
       - name: Build replay adapter
         run: cmake --build build/kinexis-sim --config Release --parallel 2
       - name: Verify fresh planar export identity

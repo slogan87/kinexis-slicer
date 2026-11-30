@@ -27,6 +27,7 @@ add_test(NAME motion-fixture COMMAND kinexis-sim
     ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/motion.csv)
 find_package(Python3 COMPONENTS Interpreter)
 set(KINEXIS_SLICER_EXECUTABLE "" CACHE FILEPATH "Optional built PrusaSlicer console for fresh-export integration")
+set(KINEXIS_NATIVE_INFILL_EXECUTABLE "" CACHE FILEPATH "Optional native infill bridge for fresh substrate integration")
 if(Python3_Interpreter_FOUND)
     add_test(NAME cli-validation COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.py $<TARGET_FILE:kinexis-sim>)
@@ -49,7 +50,8 @@ if(Python3_Interpreter_FOUND)
         set_tests_properties(fresh-planar-export PROPERTIES TIMEOUT 180)
         add_test(NAME fresh-substrate-assessment COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/check_substrate_slicer.py ${KINEXIS_SLICER_EXECUTABLE}
-            $<TARGET_FILE:kinexis-scene-check> $<TARGET_FILE:kinexis-gcode-check> $<TARGET_FILE:kinexis-substrate-fit>)
+            $<TARGET_FILE:kinexis-scene-check> $<TARGET_FILE:kinexis-gcode-check> $<TARGET_FILE:kinexis-substrate-fit>
+            ${KINEXIS_NATIVE_INFILL_EXECUTABLE})
         set_tests_properties(fresh-substrate-assessment PROPERTIES TIMEOUT 240)
     endif()
 endif()

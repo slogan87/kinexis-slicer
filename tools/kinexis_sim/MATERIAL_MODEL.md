@@ -90,3 +90,9 @@ Explicit layer metadata is checked independently. The default material work
 budget is two million operations; the 24-layer fixture explicitly allows ten
 million. Exhaustion rejects rather than skipping candidates. See
 [TRANSITION_MODEL.md](TRANSITION_MODEL.md).
+
+Explicit source paths retain the same contact rules. Their endpoints, order
+and direction are preserved on each layer; empty, non-finite, out-of-domain or
+zero-length paths reject. Material bounds can reject separated diagonal paths
+whose interval boxes overlap. Importing native paths does not grant a contact
+exception or bypass the chronological check.

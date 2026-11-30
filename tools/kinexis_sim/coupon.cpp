@@ -78,6 +78,16 @@ CouponConfig read_coupon(const std::string& path) {
     return c;
 }
 CouponResult make_coupon(const Machine& machine,const CouponConfig& c) {
+    need(c.rows>=2 && c.rows<=100,"invalid coupon row count");
+    std::vector<CouponTrack> tracks;
+    for(int row=0;row<c.rows;++row) {
+        double y=c.y_min+(c.y_max-c.y_min)*row/(c.rows-1);
+        bool reverse=row%2!=0;
+        tracks.push_back({{reverse?c.x_max:c.x_min,y},{reverse?c.x_min:c.x_max,y}});
+    }
+    return make_coupon(machine,c,tracks);
+}
+CouponResult make_coupon(const Machine& machine,const CouponConfig& c,const std::vector<CouponTrack>& tracks) {
     validate(machine);
     for(double n:{c.curvature_x,c.curvature_y,c.x_min,c.x_max,c.y_min,c.y_max,c.layer_height,
                   c.bead_width,c.filament_diameter,c.bed_lift,c.clearance_z,c.clearance_margin,
@@ -87,6 +97,13 @@ CouponResult make_coupon(const Machine& machine,const CouponConfig& c) {
     need(c.curvature_x>=0 && c.curvature_y>=0,"coupon requires a convex quadratic height map");
     need(c.x_min<c.x_max && c.y_min<c.y_max,"invalid coupon bounds");
     need(c.rows>=2 && c.rows<=100 && c.layers>=1 && c.layers<=100,"invalid coupon row/layer count");
+    need(!tracks.empty() && tracks.size()<=100,"invalid source track count");
+    for(const auto& track:tracks) {
+        for(const auto& p:{track.start,track.end})
+            need(std::isfinite(p[0]) && std::isfinite(p[1]) && p[0]>=c.x_min && p[0]<=c.x_max &&
+                 p[1]>=c.y_min && p[1]<=c.y_max,"source track outside coupon domain");
+        need(std::hypot(track.end[0]-track.start[0],track.end[1]-track.start[1])>1e-8,"zero-length source track");
+    }
     need(c.transition_layers==0 || (c.transition_layers>=2 && c.transition_layers<=c.layers),"invalid transition length");
     need(c.material_work_budget>0 && c.material_work_budget<=100000000,"invalid material work budget");
     need((c.minimum_layer_gap==0 && c.maximum_layer_gap==0 && c.transition_layers==0) ||
@@ -224,15 +241,13 @@ CouponResult make_coupon(const Machine& machine,const CouponConfig& c) {
         move({0,kind,tip,e,pose,planner_layer},false,clear,planner_layer);
     };
     // Park above the first track before changing orientation.
-    Vec3 tip{c.x_min,c.y_min,c.clearance_z};
+    Vec3 tip{tracks.front().start[0],tracks.front().start[1],c.clearance_z};
     waypoint(tip,{},"travel",0,true);
     waypoint(tip,orientation(1,tip[0],tip[1]),"transition",0,true);
     bool first=true;
-    for(int layer=1;layer<=c.layers;++layer) for(int row=0;row<c.rows;++row) {
+    for(int layer=1;layer<=c.layers;++layer) for(const auto& track:tracks) {
         planner_layer=layer;
-        double y=c.y_min+(c.y_max-c.y_min)*row/(c.rows-1);
-        bool reverse=row%2!=0;
-        double x=reverse?c.x_max:c.x_min, end_x=reverse?c.x_min:c.x_max;
+        double x=track.start[0],y=track.start[1],end_x=track.end[0],end_y=track.end[1];
         if(!first) {
             auto last=out.samples.back();
             waypoint(last.tip,last.pose,"retract",last.extrusion-c.retract,false);
@@ -244,7 +259,7 @@ CouponResult make_coupon(const Machine& machine,const CouponConfig& c) {
         tip={x,y,coupon_surface(c,layer,x,y)};
         waypoint(tip,orientation(layer,x,y),"lift",out.samples.back().extrusion,false);
         if(!first) waypoint(tip,orientation(layer,x,y),"transition",out.samples.back().extrusion+c.retract,false);
-        move({0,"extrusion",{end_x,y,coupon_surface(c,layer,end_x,y)},0,orientation(layer,end_x,y),layer},true,false,layer);
+        move({0,"extrusion",{end_x,end_y,coupon_surface(c,layer,end_x,end_y)},0,orientation(layer,end_x,end_y),layer},true,false,layer);
         first=false;
     }
     auto last=out.samples.back();

@@ -613,6 +613,10 @@ add_subdirectory(build-utils)
 add_subdirectory(bundled_deps)
 # libslic3r, PrusaSlicer GUI and the PrusaSlicer executable.
 add_subdirectory(src)
+option(KINEXIS_NATIVE_DIAGNOSTICS "Build the native infill-to-transition diagnostic" OFF)
+if(KINEXIS_NATIVE_DIAGNOSTICS)
+    add_subdirectory(tools/kinexis_native)
+endif()
 set_property(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT PrusaSlicer_app_console)
 
 add_dependencies(gettext_make_pot hintsToPot)

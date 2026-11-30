@@ -6,7 +6,8 @@ import subprocess
 import sys
 import tempfile
 
-slicer, scene, checker, fit = [str(Path(p).resolve()) for p in sys.argv[1:]]
+slicer, scene, checker, fit = [str(Path(p).resolve()) for p in sys.argv[1:5]]
+native = str(Path(sys.argv[5]).resolve()) if len(sys.argv)>5 else None
 fixtures = Path(__file__).resolve().parent / "fixtures"
 with tempfile.TemporaryDirectory(prefix="kinexis-substrate-") as folder:
     folder = Path(folder)
@@ -46,3 +47,15 @@ with tempfile.TemporaryDirectory(prefix="kinexis-substrate-") as folder:
         if report["fit_passed"] != expected or report["printer_safe"] or report["registration_calibrated"]:
             raise RuntimeError("unexpected fit assessment")
         print(name, "model_fit_passed=" + str(expected), "SHA256=" + hashlib.sha256(source.read_bytes()).hexdigest())
+        if name == "transition" and native:
+            result = subprocess.run([native, str(fixtures / "virtual-bed.machine"), str(fixtures / coupon),
+                                     str(fixtures / "coupon.scene"), "--fit",
+                                     str(fixtures / "substrate-fit.cfg"), str(source)],
+                                    capture_output=True, text=True, timeout=60)
+            if result.returncode:
+                raise RuntimeError(result.stderr or result.stdout)
+            report = json.loads(result.stdout)
+            if not (report["first_interface_fit_checked"] and report["scene_collision_checked"] and
+                    report["tip_vs_prior_tracks_checked"]) or report["printer_safe"] or report["firmware_exported"]:
+                raise RuntimeError("native fresh-substrate checks missing")
+            print("native paths", len(report["source_paths"]), "tracks", report["material_tracks"], "fresh fit passed")

@@ -388,3 +388,22 @@ checks, chronological material/scene preflight and a newly sliced flat-base
 first-interface assessment. See `tools/kinexis_sim/TRANSITION_MODEL.md` in the
 fork. This is a software fixture; general production slicing, firmware output
 and physical Duet/RRF commissioning remain open. Klipper stays last.
+
+## 2026-11-30: native infill integration boundary
+
+Added an opt-in `KINEXIS_NATIVE_DIAGNOSTICS` target connecting real
+`libslic3r::FillAlignedRectilinear` paths to the transition planner. The planner
+now accepts explicit bed-local straight paths and preserves all native path
+endpoints, order and direction over the layer schedule. Scene/history preflight
+and optional actual planar substrate-fit checks precede successful output.
+Connected native paths reject as unsupported.
+
+See `tools/kinexis_native/README.md` in the fork for build commands, verification
+and limitations. This integrates one native infill stage, not a complete sliced
+object or the production GCodeWriter. Full-object role/flow handling, joined
+paths, physical Duet/RRF commissioning and firmware export remain open.
+
+Local verification passed all eleven standalone groups, including native path
+fit against a freshly sliced substrate, plus four native integration cases.
+The fixture preserves three native paths across 24 layers (72 tracks and
+25,462 motion samples); modeled volume is 119.103885 mm³.

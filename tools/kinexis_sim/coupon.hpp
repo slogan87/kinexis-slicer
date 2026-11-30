@@ -26,6 +26,8 @@ struct CouponResult {
     double deposited_filament=0;
     double minimum_interlayer_gap=0,maximum_interlayer_gap=0;
 };
+// Bed-local planar straight paths, repeated unchanged on each configured layer.
+struct CouponTrack {std::array<double,2> start,end;};
 double coupon_fraction(const CouponConfig& config,int layer);
 double coupon_surface(const CouponConfig& config,int layer,double x,double y);
 double coupon_spacing(const CouponConfig& config,int layer,double x,double y);
@@ -33,4 +35,6 @@ int coupon_layer(const CouponConfig& config,const Sample& sample);
 double coupon_minimum_z(const CouponConfig& config,const Sample& a,const Sample& b);
 CouponConfig read_coupon(const std::string& path);
 CouponResult make_coupon(const Machine& machine,const CouponConfig& config);
+CouponResult make_coupon(const Machine& machine,const CouponConfig& config,
+                         const std::vector<CouponTrack>& tracks);
 }

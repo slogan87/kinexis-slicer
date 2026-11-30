@@ -263,3 +263,8 @@ See [TRANSITION_MODEL.md](TRANSITION_MODEL.md) for its 24-layer schedule,
 variable extrusion, spacing limits, results and remaining physical gates.
 This extends the flat interface control; general PrusaSlicer integration and
 nonzero-tilt firmware export remain open.
+
+The planner also accepts explicit bed-local straight paths, repeated unchanged
+on each layer. The optional [native infill bridge](../kinexis_native/README.md)
+feeds real `libslic3r` fill paths into this interface and checks the resulting
+motion. Default synthetic coupon commands keep their original path layout.
