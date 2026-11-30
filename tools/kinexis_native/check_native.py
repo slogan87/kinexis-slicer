@@ -3,9 +3,11 @@ import json
 import math
 from pathlib import Path
 import subprocess
+import struct
 import sys
 import tempfile
 import unittest
+from stl_fixtures import box,binary_stl
 
 EXE=str(Path(sys.argv.pop(1)).resolve())
 FIXTURES=Path(__file__).resolve().parent.parent/'kinexis_sim'/'fixtures'
@@ -47,6 +49,82 @@ class NativeInfill(unittest.TestCase):
             for a,b in zip(old,new):
                 self.assertLess(math.hypot(b[2]-b[0],b[3]-b[1]),math.hypot(a[2]-a[0],a[3]-a[1]))
         self.check_geometry_and_variable_dose(r)
+
+    def test_imported_binary_models(self):
+        for taper in (1.0,0.8):
+            with self.subTest(taper=taper),tempfile.TemporaryDirectory() as folder:
+                path=Path(folder)/'input model.stl'
+                original=binary_stl(*box(taper))
+                path.write_bytes(original)
+                result=self.run_case(FIXTURES/'transition-coupon.cfg',('--stl',str(path)))
+                self.assertEqual(result.returncode,0,result.stderr)
+                r=json.loads(result.stdout)
+                self.assertTrue(r['stl_imported'])
+                self.assertFalse(r['input_mesh_repaired'])
+                self.assertTrue(r['native_planar_flow_preserved'])
+                self.check_geometry_and_variable_dose(r)
+                if taper<1:
+                    first=r['source_layers'][0][0]
+                    last=r['source_layers'][-1][0]
+                    self.assertAlmostEqual(abs(first[2]-first[0]),19.838,delta=0.02)
+                    self.assertAlmostEqual(abs(last[2]-last[0]),16.005,delta=0.02)
+                self.assertEqual(path.read_bytes(),original)
+
+    def check_import_rejection(self,data,message):
+        with tempfile.TemporaryDirectory() as folder:
+            path=Path(folder)/'invalid.stl'; path.write_bytes(data)
+            result=self.run_case(FIXTURES/'transition-coupon.cfg',('--stl',str(path)))
+            self.assertNotEqual(result.returncode,0)
+            self.assertIn(message,result.stderr)
+            self.assertEqual(result.stdout,'')
+            self.assertEqual(path.read_bytes(),data)
+
+    def test_invalid_binary_input_rejects(self):
+        valid=binary_stl(*box())
+        cases=[(b'solid ascii\nendsolid\n','binary STL'),(valid[:-1],'length'),
+               (valid+b'trailing','length'),(bytes(80)+struct.pack('<I',10001),'facet limit'),
+               (bytes(500085),'byte limit')]
+        attributes=bytearray(valid); attributes[84+48]=1
+        cases.append((bytes(attributes),'attributes'))
+        normal=bytearray(valid); normal[84:88]=struct.pack('<f',math.nan)
+        cases.append((bytes(normal),'non-finite'))
+        for data,message in cases:
+            with self.subTest(message=message): self.check_import_rejection(data,message)
+
+    def test_stl_cli_controls(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path=Path(folder)/'input.stl'; path.write_bytes(binary_stl(*box()))
+            for extra,message in [(('--stl',str(Path(folder)/'absent.stl')),'cannot open'),
+                                  (('--stl',str(path),'--object'),'unknown'),
+                                  (('--stl',str(path),'--connected'),'connected object'),
+                                  (('--stl',),'incomplete'),(('--stl',''),'empty')]:
+                with self.subTest(extra=extra):
+                    result=self.run_case(FIXTURES/'transition-coupon.cfg',extra)
+                    self.assertNotEqual(result.returncode,0)
+                    self.assertIn(message,result.stderr)
+                    self.assertEqual(result.stdout,'')
+
+    def test_invalid_meshes_reject_before_slicing(self):
+        vertices,faces=box()
+        cases=[]
+        cases.append((vertices,faces[:-1],'open'))
+        cases.append((vertices,[tuple(reversed(f)) for f in faces],'outward'))
+        cases.append((vertices,[tuple(reversed(faces[0])),*faces[1:]],'wound'))
+        cases.append((vertices,[(0,0,1),*faces[1:]],'degenerate'))
+        cases.append(([(math.nan,-4,0),*vertices[1:]],faces,'non-finite'))
+        cases.append(([(-11,-4,0),*vertices[1:]],faces,'XY domain'))
+        cases.append(([(x,y,z+1) for x,y,z in vertices],faces,'Z registration'))
+        cases.append(([(x,y,z*1.1) for x,y,z in vertices],faces,'height'))
+        two=[(x*0.4-5,y,z) for x,y,z in vertices]+[(x*0.4+5,y,z) for x,y,z in vertices]
+        cases.append((two,faces+[tuple(i+8 for i in f) for f in faces],'disconnected'))
+        pinched=vertices+[(0,0,0),(0,0,0)]
+        fans=[(8,0,3),(8,3,2),(8,2,1),(8,1,0),
+              (9,4,5),(9,5,6),(9,6,7),(9,7,4),*faces[4:]]
+        cases.append((pinched,fans,'vertex fan'))
+        crossed=vertices.copy(); crossed[5],crossed[6]=crossed[6],crossed[5]
+        cases.append((crossed,faces,'self-intersecting'))
+        for points,triangles,message in cases:
+            with self.subTest(message=message): self.check_import_rejection(binary_stl(points,triangles),message)
 
     def check_geometry_and_variable_dose(self,r):
         paths=r['source_paths']

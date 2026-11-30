@@ -61,8 +61,8 @@ controls are `--object-perimeters` and `--object-alternate`.
 
 The object fixture supplies five paths per layer: 120 tracks and 38,878 samples.
 Modeled transition volume is 177.167731 mm³ with error bound 0.082198 mm³.
-Seven native regression cases check both source stages, a taper and rejection
-controls; the optional fresh-substrate regression checks all three cases too.
+Native regression cases check both source stages, taper, STL import and
+rejection controls; the optional fresh-substrate regression checks all four too.
 
 ## Per-layer paths and taper
 
@@ -86,6 +86,41 @@ pressure, load and actual support coverage are not established by it. All
 existing spacing, dose, cleared-travel and chronological collision gates remain
 mandatory. Alternating native infill fails the centerline gate.
 
+## Controlled binary STL import
+
+Use `--stl INPUT.stl` instead of an object-fixture flag. The model is a planar
+precursor: XY is already in bed-local millimeters, Z starts at zero and ends at
+`layers*layer_height` (4.8 mm in the transition fixture). Substrate thickness
+is separate. No centering, scaling, Z shift, orientation repair or mesh repair
+is applied to the imported model. The transition subsequently changes its layer
+Z and bed orientation; it does not preserve the precursor's original Z shape.
+
+Only binary STL is supported, with 4–10,000 triangles, at most 500,084 bytes,
+and exact header/count/length agreement. Facet attributes must be zero. Normal
+values must be finite; orientation comes from triangle winding, not stored
+normals. All vertex values must be finite, XY must fit the configured domain,
+and Z registration/height must match the schedule (2e-6 mm numerical tolerance).
+
+Identical vertex coordinates share indices without moving coordinates. The
+loader rejects degenerate triangles, open/nonmanifold/inconsistently wound
+edges, disconnected shells, nonmanifold vertex fans and nonpositive signed
+volume. Native CGAL validation must preserve every triangle, find no
+self-intersections and confirm a bounded volume. An uncertain conversion or
+validation failure rejects; there is no repair fallback.
+
+Valid meshes proceed through the same native 20% sparse-infill profile and all
+path-role, width/height/flow, centerline-support, motion and scene checks. A
+structurally valid STL may still produce unsupported paths and reject. `--fit`
+adds the actual first-interface check as before. `stl_imported: true` and
+`input_mesh_repaired: false` appear only in a successful imported report.
+
+Tests independently construct binary box and tapered models, check their paths
+and integrated dose, and verify input bytes stay unchanged. Rejection controls
+cover ASCII/truncated/extra/oversized data, facet attributes, nonfinite values,
+bad winding, open and disconnected shells, pinched vertices, self-intersections,
+out-of-domain/shifted geometry and invalid CLI combinations. Fresh-substrate
+integration includes an independently generated imported taper.
+
 For each native path, rho=source_mm3_per_mm/(width*layer_height), about 0.892699
 here. The planner multiplies its rectangular-model dose and quadrature bound
 by rho, preserving native volume exactly in the flat planar limit. Collision
@@ -102,8 +137,8 @@ and `warped_tracks` rows are [layer,x0,y0,z0,x1,y1,z1,filament_mm]. These are
 collection-order paths; GCodeWriter travel, sorting and retraction are replaced
 by the bounded diagnostic planner's cleared travel and retiming.
 
-This connects native infill and one restricted sliced object to validated motion
-diagnostics. Arbitrary model import, general perimeters, joined infill,
+This connects native infill and restricted sliced objects to validated motion
+diagnostics. ASCII STL/3MF, mesh repair, general perimeters, joined infill,
 general layer patterns, GUI settings and GCodeWriter firmware output remain open.
 The fixture remains sparse and uses a virtual bed model. Physical registration,
 real linkage calibration and commissioning remain open; `printer_safe` and

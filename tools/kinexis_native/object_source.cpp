@@ -1,4 +1,5 @@
 #include "object_source.hpp"
+#include "stl_source.hpp"
 #include "libslic3r/Print.hpp"
 #include "libslic3r/Layer.hpp"
 #include "libslic3r/LayerRegion.hpp"
@@ -12,7 +13,7 @@ namespace {
 void require(bool value,const char* message) {if(!value) throw std::invalid_argument(message);}
 bool close(double a,double b) {return std::abs(a-b)<=1e-6;}
 }
-kinexis::CouponLayers object_layers(const kinexis::CouponConfig& c,bool perimeters,bool alternate,bool taper) {
+kinexis::CouponLayers object_layers(const kinexis::CouponConfig& c,bool perimeters,bool alternate,bool taper,const std::string& stl_path) {
     using namespace Slic3r;
     auto config=DynamicPrintConfig::full_print_config_with({
         {"layer_height",c.layer_height},{"first_layer_height",c.layer_height},
@@ -33,6 +34,7 @@ kinexis::CouponLayers object_layers(const kinexis::CouponConfig& c,bool perimete
         for(auto& p:mesh.its.vertices) p.x()=float(center+(p.x()-center)*(1-0.2*p.z()/height));
         mesh=TriangleMesh(std::move(mesh.its));
     }
+    if(!stl_path.empty()) mesh=read_bounded_stl(stl_path,c);
     auto* model_object=model.add_object(); model_object->add_volume(mesh);
     model_object->add_instance()->set_offset(Vec3d(100,100,0));
     Print print;

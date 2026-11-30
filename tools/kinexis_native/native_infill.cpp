@@ -11,9 +11,9 @@
 
 int main(int argc,char** argv) {
     try {
-        if(argc<4) throw std::invalid_argument("usage: kinexis-native-infill MACHINE COUPON SCENE [--object] [--fit FIT_CONFIG PLANAR_GCODE]");
+        if(argc<4) throw std::invalid_argument("usage: kinexis-native-infill MACHINE COUPON SCENE [--object | --stl INPUT.stl] [--fit FIT_CONFIG PLANAR_GCODE]");
         bool connected=false,fit_requested=false,object_mode=false,perimeters=false,alternate=false,taper=false;
-        std::string fit_path,gcode_path;
+        std::string fit_path,gcode_path,stl_path;
         for(int i=4;i<argc;++i) {
             std::string flag=argv[i];
             if(flag=="--connected" && !connected) connected=true;
@@ -21,6 +21,10 @@ int main(int argc,char** argv) {
             else if(flag=="--object-perimeters" && !object_mode) object_mode=perimeters=true;
             else if(flag=="--object-alternate" && !object_mode) object_mode=alternate=true;
             else if(flag=="--object-taper" && !object_mode) object_mode=taper=true;
+            else if(flag=="--stl" && !object_mode && i+1<argc) {
+                object_mode=true; stl_path=argv[++i];
+                if(stl_path.empty()) throw std::invalid_argument("input STL path must not be empty");
+            }
             else if(flag=="--fit" && !fit_requested && i+2<argc) {
                 fit_requested=true; fit_path=argv[++i]; gcode_path=argv[++i];
             } else throw std::invalid_argument("unknown, repeated or incomplete native option");
@@ -33,7 +37,7 @@ int main(int argc,char** argv) {
         using namespace Slic3r;
         std::vector<kinexis::CouponTrack> tracks;
         kinexis::CouponLayers layers;
-        if(object_mode) layers=object_layers(config,perimeters,alternate,taper);
+        if(object_mode) layers=object_layers(config,perimeters,alternate,taper,stl_path);
         else {
             Polygon polygon;
             for(const auto& p:std::vector<Vec2d>{{config.x_min,config.y_min},{config.x_max,config.y_min},
@@ -68,7 +72,8 @@ int main(int argc,char** argv) {
             if(!report.passed_fit()) throw std::invalid_argument("native first-interface fit failed or unresolved");
         }
         std::cout<<std::setprecision(17)<<"{\"source\":\""<<(object_mode?"libslic3r::PrintObject":"libslic3r::FillAlignedRectilinear")
-            <<"\",\"source_paths\":[";
+            <<"\",\"stl_imported\":"<<(!stl_path.empty()?"true":"false")
+            <<",\"input_mesh_repaired\":false,\"source_paths\":[";
         for(size_t i=0;i<tracks.size();++i) {
             if(i) std::cout<<',';
             const auto& t=tracks[i];

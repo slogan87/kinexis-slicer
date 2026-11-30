@@ -1,6 +1,6 @@
 #pragma once
 #include "coupon.hpp"
 
-// Restricted object fixture; return every layer's straight sparse fill in order.
+// Restricted object source; return every layer's straight sparse fill in order.
 kinexis::CouponLayers object_layers(const kinexis::CouponConfig& config,
-                                    bool perimeters,bool alternate,bool taper);
+                                    bool perimeters,bool alternate,bool taper,const std::string& stl_path="");

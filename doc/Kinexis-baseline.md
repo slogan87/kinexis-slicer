@@ -238,3 +238,25 @@ groups and seven native cases pass, including a freshly sliced substrate.
 
 Production export, arbitrary models/path roles, real bead support and Duet/RRF
 commissioning remain open. Details are in `tools/kinexis_native/README.md`.
+
+### Controlled binary STL import
+
+`--stl INPUT.stl` now feeds a user-supplied planar precursor into the native
+object/transition diagnostic. Coordinates and winding are retained without
+automatic scaling, centering or repair. Binary STL input is capped at 10,000
+facets and 500,084 bytes. Exact length, finite data, domain/height registration,
+closed consistently wound topology, vertex fans, one connected shell and
+positive signed volume are checked before native slicing. CGAL validation must
+preserve every triangle, reject self-intersections and confirm a bounded volume.
+
+Successful imports still require supported native roles/flow, preceding-layer
+centerline support, bounded motion, chronological scene clearance and optional
+first-interface fit. A valid mesh does not imply a supported job. Source Z is
+zero through the configured planar height; substrate thickness is separate.
+The transition then changes layer Z/pose, so the STL is precursor geometry.
+
+Independent binary box/taper fixtures and malformed/open/reversed/disconnected/
+pinched/self-intersecting and misregistered controls pass eleven native cases.
+Input bytes remain unchanged. Fresh-substrate integration also checks an
+imported taper. ASCII STL/3MF, mesh repair, general path roles, production export
+and physical bead support remain open. See `tools/kinexis_native/README.md`.

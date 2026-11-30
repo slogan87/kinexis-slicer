@@ -9,6 +9,9 @@ import tempfile
 slicer, scene, checker, fit = [str(Path(p).resolve()) for p in sys.argv[1:5]]
 native = str(Path(sys.argv[5]).resolve()) if len(sys.argv)>5 else None
 fixtures = Path(__file__).resolve().parent / "fixtures"
+if native:
+    sys.path.insert(0,str(fixtures.parent.parent / "kinexis_native"))
+    from stl_fixtures import box,binary_stl
 with tempfile.TemporaryDirectory(prefix="kinexis-substrate-") as folder:
     folder = Path(folder)
     for name, coupon, expected, extra in (
@@ -48,7 +51,9 @@ with tempfile.TemporaryDirectory(prefix="kinexis-substrate-") as folder:
             raise RuntimeError("unexpected fit assessment")
         print(name, "model_fit_passed=" + str(expected), "SHA256=" + hashlib.sha256(source.read_bytes()).hexdigest())
         if name == "transition" and native:
-            for mode in ([], ["--object"], ["--object-taper"]):
+            imported=folder / "imported-taper.stl"
+            imported.write_bytes(binary_stl(*box(0.8)))
+            for mode in ([], ["--object"], ["--object-taper"], ["--stl",str(imported)]):
                 result = subprocess.run([native, str(fixtures / "virtual-bed.machine"), str(fixtures / coupon),
                                          str(fixtures / "coupon.scene"), "--fit",
                                          str(fixtures / "substrate-fit.cfg"), str(source), *mode],
@@ -63,4 +68,6 @@ with tempfile.TemporaryDirectory(prefix="kinexis-substrate-") as folder:
                     raise RuntimeError("native object flow was lost")
                 if not report["centerline_support_checked"] or report["physical_bead_support_validated"]:
                     raise RuntimeError("unexpected path-support claim")
+                if mode and mode[0]=="--stl" and (not report["stl_imported"] or report["input_mesh_repaired"]):
+                    raise RuntimeError("unexpected imported mesh provenance")
                 print(report["source"], "paths", len(report["source_paths"]), "tracks", report["material_tracks"], "fresh fit passed")
