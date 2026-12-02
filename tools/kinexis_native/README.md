@@ -144,3 +144,48 @@ The fixture remains sparse and uses a virtual bed model. Physical registration,
 real linkage calibration and commissioning remain open; `printer_safe` and
 `firmware_exported` remain false. Extending supported path roles requires new
 contact and flow checks before broader jobs can pass.
+
+## Checked motion CSV
+
+Add `--csv NEW_FILE` to export every retimed sample of native or imported motion.
+This option requires `--fit`; the CSV is created only after the native-path,
+support, scene/history and actual planar first-interface fit gates pass. The
+filename must be new. Creation is exclusive, including concurrent invocations;
+an existing file or directory is never truncated. A write/close/format failure
+rejects the command and attempts removal of its newly created partial file.
+No success JSON is emitted after an export failure.
+
+For example, add these arguments to the commands above:
+
+```text
+--stl precursor.stl --fit tools/kinexis_sim/fixtures/substrate-fit.cfg tools/kinexis_sim/fixtures/substrate-flat-005.gcode --csv checked-motion.csv
+```
+
+Keep the JSON report and input configurations with the CSV. The report records
+provenance, passed gates, geometric/volume error bounds and `motion_csv_written`.
+CSV numeric fields use locale-independent
+17-digit precision. Fields are:
+
+| Columns | Meaning |
+| --- | --- |
+| time, kind | Seconds and incoming motion kind |
+| x, y, z | Bed-local tip position, mm |
+| e | Absolute filament position, mm, including retraction/recovery |
+| lift, pitch, roll | Bed lift in mm and plane-slope angles in degrees |
+| world_x, world_y, world_z | Commanded world tip position, mm |
+| axis_NAME | Absolute actuator command, mm, including configured sign/zero |
+| position_bound | Incoming interval's positional error bound, mm |
+| layer, surface_fraction | Planner layer context and curvature fraction |
+| volume_scale | Relative dose factor; meaningful for deposition rows |
+
+Travel layer labels are planner context, not a claim that a cleared-travel
+point lies on that layer surface. These are endpoint commands for bounded
+linear world/actuator interpolation. This CSV is a review format, not firmware
+G-code or the legacy `kinexis-sim` input schema. The standalone raw coupon CSV
+command retains its existing separate behavior.
+
+Fourteen native cases now include independent checks of every exported row's
+world geometry, actuator reconstruction, timing/speed limits, layer/flow data
+and integrated extrusion. Controls cover failed preflights/fit, output creation
+failure, existing-file preservation and two runs competing for one filename.
+Fresh-substrate integration exports the imported taper's complete checked CSV.

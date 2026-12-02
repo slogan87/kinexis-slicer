@@ -3,6 +3,7 @@
 #include "scene.hpp"
 #include "fit.hpp"
 #include "object_source.hpp"
+#include "motion_csv.hpp"
 #include <cmath>
 #include <fstream>
 #include <iomanip>
@@ -11,9 +12,9 @@
 
 int main(int argc,char** argv) {
     try {
-        if(argc<4) throw std::invalid_argument("usage: kinexis-native-infill MACHINE COUPON SCENE [--object | --stl INPUT.stl] [--fit FIT_CONFIG PLANAR_GCODE]");
+        if(argc<4) throw std::invalid_argument("usage: kinexis-native-infill MACHINE COUPON SCENE [--object | --stl INPUT.stl] [--fit FIT_CONFIG PLANAR_GCODE] [--csv NEW_FILE]");
         bool connected=false,fit_requested=false,object_mode=false,perimeters=false,alternate=false,taper=false;
-        std::string fit_path,gcode_path,stl_path;
+        std::string fit_path,gcode_path,stl_path,csv_path;
         for(int i=4;i<argc;++i) {
             std::string flag=argv[i];
             if(flag=="--connected" && !connected) connected=true;
@@ -27,9 +28,13 @@ int main(int argc,char** argv) {
             }
             else if(flag=="--fit" && !fit_requested && i+2<argc) {
                 fit_requested=true; fit_path=argv[++i]; gcode_path=argv[++i];
+            } else if(flag=="--csv" && csv_path.empty() && i+1<argc) {
+                csv_path=argv[++i];
+                if(csv_path.empty()) throw std::invalid_argument("motion CSV path must not be empty");
             } else throw std::invalid_argument("unknown, repeated or incomplete native option");
         }
         if(connected && object_mode) throw std::invalid_argument("connected object mode is unsupported");
+        if(!csv_path.empty() && !fit_requested) throw std::invalid_argument("native motion CSV export requires --fit");
         const auto machine=kinexis::read_machine(argv[1]);
         const auto config=kinexis::read_coupon(argv[2]);
         // Validate the domain and schedule before passing dimensions into native scaled geometry.
@@ -71,6 +76,7 @@ int main(int argc,char** argv) {
             auto report=kinexis::check_substrate_fit(config,motion,kinexis::decode_gcode(bytes,fit.home),fit);
             if(!report.passed_fit()) throw std::invalid_argument("native first-interface fit failed or unresolved");
         }
+        if(!csv_path.empty()) write_motion_csv_new(csv_path,machine,config,motion);
         std::cout<<std::setprecision(17)<<"{\"source\":\""<<(object_mode?"libslic3r::PrintObject":"libslic3r::FillAlignedRectilinear")
             <<"\",\"stl_imported\":"<<(!stl_path.empty()?"true":"false")
             <<",\"input_mesh_repaired\":false,\"source_paths\":[";
@@ -108,10 +114,15 @@ int main(int argc,char** argv) {
         std::cout<<"],\"layers\":"<<config.layers<<",\"material_tracks\":"<<checked.material.tracks
             <<",\"samples\":"<<motion.samples.size()<<",\"volume_mm3\":"<<motion.volume
             <<",\"volume_error_bound_mm3\":"<<motion.volume_error_bound
+            <<",\"deposited_filament_mm\":"<<motion.deposited_filament
+            <<",\"position_error_bound_mm\":"<<motion.max_position_error_bound
+            <<",\"alignment_error_bound_deg\":"<<motion.max_alignment_error_bound_deg
+            <<",\"travel_clearance_lower_bound_mm\":"<<motion.travel_clearance_lower_bound
             <<",\"planned_interlayer_gap_lower_mm\":"<<motion.minimum_interlayer_gap
             <<",\"planned_interlayer_gap_upper_mm\":"<<motion.maximum_interlayer_gap
             <<",\"scene_collision_checked\":true,\"tip_vs_prior_tracks_checked\":true"
             <<",\"first_interface_fit_checked\":"<<(fit_requested?"true":"false")
+            <<",\"motion_csv_written\":"<<(!csv_path.empty()?"true":"false")
             <<",\"firmware_exported\":false,\"printer_safe\":false}\n";
     } catch(const std::exception& e) {std::cerr<<"Native infill rejected: "<<e.what()<<'\n'; return 1;}
 }

@@ -1,5 +1,6 @@
 """Fresh native substrate generation -> slicing -> replay -> fit assessment."""
 import hashlib
+import csv
 import json
 from pathlib import Path
 import subprocess
@@ -54,9 +55,11 @@ with tempfile.TemporaryDirectory(prefix="kinexis-substrate-") as folder:
             imported=folder / "imported-taper.stl"
             imported.write_bytes(binary_stl(*box(0.8)))
             for mode in ([], ["--object"], ["--object-taper"], ["--stl",str(imported)]):
+                motion_csv=folder / "imported-motion.csv"
+                csv_flags=["--csv",str(motion_csv)] if mode and mode[0]=="--stl" else []
                 result = subprocess.run([native, str(fixtures / "virtual-bed.machine"), str(fixtures / coupon),
                                          str(fixtures / "coupon.scene"), "--fit",
-                                         str(fixtures / "substrate-fit.cfg"), str(source), *mode],
+                                         str(fixtures / "substrate-fit.cfg"), str(source), *mode, *csv_flags],
                                         capture_output=True, text=True, timeout=60)
                 if result.returncode:
                     raise RuntimeError(result.stderr or result.stdout)
@@ -70,4 +73,9 @@ with tempfile.TemporaryDirectory(prefix="kinexis-substrate-") as folder:
                     raise RuntimeError("unexpected path-support claim")
                 if mode and mode[0]=="--stl" and (not report["stl_imported"] or report["input_mesh_repaired"]):
                     raise RuntimeError("unexpected imported mesh provenance")
+                if csv_flags:
+                    if not report["motion_csv_written"]: raise RuntimeError("checked motion CSV was not exported")
+                    with motion_csv.open(newline='') as stream:
+                        if len(list(csv.DictReader(stream)))!=report["samples"]:
+                            raise RuntimeError("checked motion CSV is incomplete")
                 print(report["source"], "paths", len(report["source_paths"]), "tracks", report["material_tracks"], "fresh fit passed")

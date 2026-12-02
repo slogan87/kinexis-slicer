@@ -260,3 +260,21 @@ pinched/self-intersecting and misregistered controls pass eleven native cases.
 Input bytes remain unchanged. Fresh-substrate integration also checks an
 imported taper. ASCII STL/3MF, mesh repair, general path roles, production export
 and physical bead support remain open. See `tools/kinexis_native/README.md`.
+
+## 2026-12-02: checked native motion export
+
+The full Windows baseline for commit 33ac6a7fb passed. Native/imported models
+now support `--csv NEW_FILE` after all scene/history and substrate-fit checks
+pass; CSV export requires `--fit`. The new file contains every retimed sample:
+bed-local/world coordinates, absolute actuator commands, extrusion, pose,
+layer/curvature context, relative flow and incoming error bounds. Exclusive
+creation prevents overwriting existing files, including concurrent exports
+targeting the same filename. Export failures return nonzero without a success
+report and attempt cleanup of the new partial file.
+
+Fourteen native regression cases pass, including independent row-by-row geometry,
+actuator, dose and speed checks, rejected-job output preservation and concurrent
+creation. Fresh-substrate integration passes through imported taper CSV export.
+A local sample contains 31,106 samples and 120 tracks. This is diagnostic data,
+not production G-code; physical bead support and firmware export remain open.
+See `tools/kinexis_native/README.md` for the schema and commands.

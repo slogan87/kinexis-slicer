@@ -1,6 +1,6 @@
 # Opt-in bridge to real libslic3r paths; no changes to normal GUI/export behavior.
 add_subdirectory(../kinexis_sim ${CMAKE_CURRENT_BINARY_DIR}/simulation)
-add_executable(kinexis-native-infill native_infill.cpp object_source.cpp stl_source.cpp)
+add_executable(kinexis-native-infill native_infill.cpp object_source.cpp stl_source.cpp motion_csv.cpp)
 target_link_libraries(kinexis-native-infill PRIVATE libslic3r kinexis_bed)
 if(WIN32)
     prusaslicer_copy_dlls(kinexis-native-infill)

@@ -1,5 +1,6 @@
 """Real native fill -> warped motion -> chronological scene preflight."""
 import json
+import csv
 import math
 from pathlib import Path
 import subprocess
@@ -73,11 +74,13 @@ class NativeInfill(unittest.TestCase):
     def check_import_rejection(self,data,message):
         with tempfile.TemporaryDirectory() as folder:
             path=Path(folder)/'invalid.stl'; path.write_bytes(data)
-            result=self.run_case(FIXTURES/'transition-coupon.cfg',('--stl',str(path)))
+            output=Path(folder)/'rejected.csv'
+            result=self.run_case(FIXTURES/'transition-coupon.cfg',('--stl',str(path),'--csv',str(output)))
             self.assertNotEqual(result.returncode,0)
             self.assertIn(message,result.stderr)
             self.assertEqual(result.stdout,'')
             self.assertEqual(path.read_bytes(),data)
+            self.assertFalse(output.exists())
 
     def test_invalid_binary_input_rejects(self):
         valid=binary_stl(*box())
@@ -103,6 +106,83 @@ class NativeInfill(unittest.TestCase):
                     self.assertNotEqual(result.returncode,0)
                     self.assertIn(message,result.stderr)
                     self.assertEqual(result.stdout,'')
+
+    def test_checked_motion_csv(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source=Path(folder)/'model.stl'; source.write_bytes(binary_stl(*box(0.8)))
+            output=Path(folder)/'checked motion.csv'
+            result=self.run_case(FIXTURES/'transition-coupon.cfg',('--stl',str(source),'--csv',str(output)))
+            self.assertEqual(result.returncode,0,result.stderr)
+            report=json.loads(result.stdout)
+            self.assertTrue(report['motion_csv_written'])
+            self.assertTrue(report['first_interface_fit_checked'])
+            with output.open(newline='') as stream: raw=list(csv.DictReader(stream))
+            self.assertEqual(len(raw),report['samples'])
+            rows=[{k:v if k=='kind' else float(v) for k,v in row.items()} for row in raw]
+            self.assertAlmostEqual(max(row['position_bound'] for row in rows),report['position_error_bound_mm'],places=10)
+            volume=0; layers=set()
+            for row in rows:
+                self.assertTrue(all(math.isfinite(v) for k,v in row.items() if k!='kind'))
+                self.assertLessEqual(row['position_bound'],0.01)
+                sx,sy=math.tan(math.radians(row['pitch'])),math.tan(math.radians(row['roll']))
+                for key,x,y in [('axis_U',-100,-100),('axis_V',100,-100),('axis_W',0,100)]:
+                    self.assertAlmostEqual(row[key],100+row['lift']+sx*x+sy*y,places=8)
+                n=math.sqrt(1+sx*sx+sy*sy); d=n*(n+1)
+                matrix=((1-sx*sx/d,-sx*sy/d,-sx/n),(-sx*sy/d,1-sy*sy/d,-sy/n),(sx/n,sy/n,1/n))
+                local=[row[k] for k in ('x','y','z')]
+                world=[sum(a*b for a,b in zip(axis,local)) for axis in matrix]; world[2]+=row['lift']
+                for key,value in zip(('world_x','world_y','world_z'),world): self.assertAlmostEqual(row[key],value,places=8)
+                if row['kind']=='extrusion':
+                    k=int(row['layer']); layers.add(k)
+                    self.assertAlmostEqual(row['surface_fraction'],(k-1)/23)
+                    self.assertAlmostEqual(row['volume_scale'],1-(1-math.pi/4)*0.2/0.4,places=6)
+                    self.assertAlmostEqual(row['z'],2+k*0.2+row['surface_fraction']*(0.005*row['x']**2+0.0025*row['y']**2))
+            for a,b in zip(rows,rows[1:]):
+                dt=b['time']-a['time']; self.assertGreater(dt,0)
+                for key,limit in [('world_x',100),('world_y',100),('world_z',30),('axis_U',10),('axis_V',10),('axis_W',10),('e',25)]:
+                    self.assertLessEqual(abs(b[key]-a[key])/dt,limit+1e-8)
+                if b['kind']=='extrusion': volume+=(b['e']-a['e'])*math.pi*1.75**2/4
+            self.assertEqual(layers,set(range(1,25)))
+            self.assertAlmostEqual(volume,report['volume_mm3'],places=7)
+            self.assertAlmostEqual(volume/(math.pi*1.75**2/4),report['deposited_filament_mm'],places=7)
+
+    def test_csv_rejections_preserve_outputs(self):
+        with tempfile.TemporaryDirectory() as folder:
+            folder=Path(folder); output=folder/'motion.csv'
+            output.write_bytes(b'preserve existing data')
+            result=self.run_case(FIXTURES/'transition-coupon.cfg',('--object-taper','--csv',str(output)))
+            self.assertNotEqual(result.returncode,0); self.assertEqual(result.stdout,'')
+            self.assertEqual(output.read_bytes(),b'preserve existing data')
+            result=self.run_case(FIXTURES/'transition-coupon.cfg',('--csv',str(folder)))
+            self.assertNotEqual(result.returncode,0); self.assertTrue(folder.is_dir())
+            for mode in ('--object-alternate','--object-perimeters'):
+                absent=folder/(mode+'.csv')
+                result=self.run_case(FIXTURES/'transition-coupon.cfg',(mode,'--csv',str(absent)))
+                self.assertNotEqual(result.returncode,0); self.assertEqual(result.stdout,''); self.assertFalse(absent.exists())
+            absent=folder/'no-fit.csv'
+            result=subprocess.run([EXE,str(FIXTURES/'virtual-bed.machine'),str(FIXTURES/'transition-coupon.cfg'),
+                                   str(FIXTURES/'coupon.scene'),'--csv',str(absent)],capture_output=True,text=True,timeout=45)
+            self.assertNotEqual(result.returncode,0); self.assertIn('requires --fit',result.stderr); self.assertFalse(absent.exists())
+            result=self.run_case(FIXTURES/'transition-coupon.cfg',('--csv',str(folder/'missing'/'motion.csv')))
+            self.assertNotEqual(result.returncode,0); self.assertEqual(result.stdout,''); self.assertFalse((folder/'missing').exists())
+
+    def test_concurrent_csv_creation_has_one_winner(self):
+        with tempfile.TemporaryDirectory() as folder:
+            output=Path(folder)/'one.csv'
+            args=[EXE,str(FIXTURES/'virtual-bed.machine'),str(FIXTURES/'transition-coupon.cfg'),str(FIXTURES/'coupon.scene'),
+                  '--fit',str(FIXTURES/'substrate-fit.cfg'),str(FIXTURES/'substrate-flat-005.gcode'),'--object-taper','--csv',str(output)]
+            processes=[subprocess.Popen(args,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True) for _ in range(2)]
+            try:
+                results=[p.communicate(timeout=45) for p in processes]
+            finally:
+                for process in processes:
+                    if process.poll() is None: process.kill(); process.communicate()
+            self.assertEqual(sorted(p.returncode for p in processes),[0,1])
+            for process,(stdout,stderr) in zip(processes,results):
+                if process.returncode==0:
+                    report=json.loads(stdout); self.assertTrue(report['motion_csv_written'])
+                else: self.assertEqual(stdout,''); self.assertIn('exclusively create',stderr)
+            with output.open(newline='') as stream: self.assertEqual(len(list(csv.DictReader(stream))),report['samples'])
 
     def test_invalid_meshes_reject_before_slicing(self):
         vertices,faces=box()
@@ -184,9 +264,11 @@ class NativeInfill(unittest.TestCase):
             with self.subTest(new=new),tempfile.TemporaryDirectory() as folder:
                 config=Path(folder)/'coupon.cfg'
                 config.write_text(original.replace(old,new))
-                result=self.run_case(config)
+                output=Path(folder)/'rejected.csv'
+                result=self.run_case(config,('--csv',str(output)))
                 self.assertNotEqual(result.returncode,0)
                 self.assertEqual(result.stdout,'')
+                self.assertFalse(output.exists())
 
     def test_connected_native_paths_reject(self):
         result=subprocess.run([EXE,str(FIXTURES/'virtual-bed.machine'),
@@ -201,13 +283,15 @@ class NativeInfill(unittest.TestCase):
             fit=Path(folder)/'fit.cfg'
             fit.write_text((FIXTURES/'substrate-fit.cfg').read_text().replace(
                 'translation 100 100 0','translation 100 100 1'))
+            output=Path(folder)/'bad-fit.csv'
             result=subprocess.run([EXE,str(FIXTURES/'virtual-bed.machine'),
                                    str(FIXTURES/'transition-coupon.cfg'),str(FIXTURES/'coupon.scene'),
-                                   '--fit',str(fit),str(FIXTURES/'substrate-flat-005.gcode')],
+                                   '--fit',str(fit),str(FIXTURES/'substrate-flat-005.gcode'),'--csv',str(output)],
                                   capture_output=True,text=True,timeout=45)
             self.assertNotEqual(result.returncode,0)
             self.assertIn('first-interface fit',result.stderr)
             self.assertEqual(result.stdout,'')
+            self.assertFalse(output.exists())
 
 
 if __name__=='__main__':
