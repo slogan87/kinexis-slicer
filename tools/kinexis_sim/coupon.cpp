@@ -116,7 +116,12 @@ CouponResult make_coupon_layers(const Machine& machine,const CouponConfig& c,con
     // Preserve native layer layouts. Only nested collinear straight centerlines
     // have established path support in this diagnostic model. No snapping,
     // dropping paths, or exemption for a crossing at one isolated point.
-    for(size_t k=1;k<layers.size();++k) for(const auto& track:layers[k]) {
+    for(size_t k=1;k<layers.size();++k) for(size_t index=0;index<layers[k].size();++index) {
+        const auto& track=layers[k][index];
+        bool joined=track.join_previous || (index+1<layers[k].size() && layers[k][index+1].join_previous);
+        // Native joined outlines can vary by one scaled-coordinate unit (1 um)
+        // between layers. Keep this numerical allowance separate from motion error.
+        double support_tolerance=joined?2e-6:1e-8;
         bool supported=false;
         for(const auto& old:layers[k-1]) {
             double dx=old.end[0]-old.start[0],dy=old.end[1]-old.start[1];
@@ -125,7 +130,8 @@ CouponResult make_coupon_layers(const Machine& machine,const CouponConfig& c,con
             for(const auto& p:{track.start,track.end}) {
                 double x=p[0]-old.start[0],y=p[1]-old.start[1];
                 double along=(x*dx+y*dy)/length;
-                contains=contains && std::abs(x*dy-y*dx)/length<=1e-8 && along>=-1e-8 && along<=length+1e-8;
+                contains=contains && std::abs(x*dy-y*dx)/length<=support_tolerance &&
+                         along>=-support_tolerance && along<=length+support_tolerance;
             }
             if(contains) {supported=true; break;}
         }
@@ -140,6 +146,29 @@ CouponResult make_coupon_layers(const Machine& machine,const CouponConfig& c,con
                   c.pose_step_deg,c.volume_error_per_mm}) need(n>0,"coupon tolerances/dimensions/speeds must be positive");
     need(c.retract>=0 && c.bed_lift>=0,"negative retract or bed lift");
     need(c.point_budget>=10 && c.point_budget<=1000000,"invalid point budget");
+    auto joined_turn=[](const CouponTrack& a,const CouponTrack& b) {
+        double ax=a.end[0]-a.start[0],ay=a.end[1]-a.start[1];
+        double bx=b.end[0]-b.start[0],by=b.end[1]-b.start[1];
+        return std::abs(ax*bx+ay*by)<=1e-8*std::hypot(ax,ay)*std::hypot(bx,by);
+    };
+    for(const auto& tracks:layers) for(size_t start=0;start<tracks.size();) {
+        need(!tracks[start].join_previous,"source path cannot begin with a join");
+        size_t end=start+1; while(end<tracks.size() && tracks[end].join_previous) ++end;
+        for(size_t j=start;j<end;++j) {
+            const auto& t=tracks[j];
+            if(end-start>1) {
+                double dx=t.end[0]-t.start[0],dy=t.end[1]-t.start[1];
+                need(std::abs(dx)<=1e-8 || std::abs(dy)<=1e-8,"joined paths require axis-aligned legs");
+                need(std::hypot(dx,dy)>=4*c.bead_width,"joined path leg is too short");
+                if(j>start) need(tracks[j-1].end==t.start && joined_turn(tracks[j-1],t) &&
+                                tracks[j-1].volume_scale==t.volume_scale && !tracks[j-1].close_loop,
+                                "joined path needs a contiguous right-angle turn with constant flow");
+            }
+            if(t.close_loop) need(end-start>=4 && j==end-1 && t.end==tracks[start].start && joined_turn(t,tracks[start]),
+                                  "invalid closed path seam");
+        }
+        start=end;
+    }
     double area=pi*square(c.filament_diameter)/4;
     need(std::isfinite(area) && area>0,"invalid filament area");
     auto orientation=[&](int layer,double x,double y) {
@@ -220,7 +249,8 @@ CouponResult make_coupon_layers(const Machine& machine,const CouponConfig& c,con
                 gap_max*length*d*(1+std::sqrt(2.0)))/4:0;
             for(double n:{position_bound,alignment_bound,volume_bound}) need(std::isfinite(n),"coupon bound overflow");
             if(position_bound>c.position_tolerance || alignment_bound>c.alignment_tolerance_deg ||
-               d*180/pi>c.pose_step_deg || (deposit && volume_bound>c.volume_error_per_mm*length)) {
+               d*180/pi>c.pose_step_deg || (deposit && volume_bound>c.volume_error_per_mm*length) ||
+               (deposit && destination.path_id>0 && length>c.bead_width/4)) {
                 need(depth<24,"subdivision depth exhausted");
                 double mid=(u0+u1)/2; need(mid>u0 && mid<u1,"subdivision precision exhausted");
                 subdivide(u0,mid,depth+1); subdivide(mid,u1,depth+1); return;
@@ -272,10 +302,16 @@ CouponResult make_coupon_layers(const Machine& machine,const CouponConfig& c,con
     waypoint(tip,{},"travel",0,true);
     waypoint(tip,orientation(1,tip[0],tip[1]),"transition",0,true);
     bool first=true;
-    for(int layer=1;layer<=c.layers;++layer) for(const auto& track:layers[size_t(layer-1)]) {
+    int next_path=0,path_id=0,leg_id=0;
+    for(int layer=1;layer<=c.layers;++layer) for(size_t index=0;index<layers[size_t(layer-1)].size();++index) {
+        const auto& tracks=layers[size_t(layer-1)]; const auto& track=tracks[index];
+        if(!track.join_previous) {
+            path_id=index+1<tracks.size() && tracks[index+1].join_previous?++next_path:0;
+            leg_id=path_id?1:0;
+        } else ++leg_id;
         planner_layer=layer;
         double x=track.start[0],y=track.start[1],end_x=track.end[0],end_y=track.end[1];
-        if(!first) {
+        if(!first && !track.join_previous) {
             auto last=out.samples.back();
             waypoint(last.tip,last.pose,"retract",last.extrusion-c.retract,false);
             tip=last.tip; tip[2]=c.clearance_z;
@@ -283,10 +319,13 @@ CouponResult make_coupon_layers(const Machine& machine,const CouponConfig& c,con
             tip={x,y,c.clearance_z};
             waypoint(tip,orientation(layer,x,y),"travel",out.samples.back().extrusion,true);
         }
-        tip={x,y,coupon_surface(c,layer,x,y)};
-        waypoint(tip,orientation(layer,x,y),"lift",out.samples.back().extrusion,false);
-        if(!first) waypoint(tip,orientation(layer,x,y),"transition",out.samples.back().extrusion+c.retract,false);
-        move({0,"extrusion",{end_x,end_y,coupon_surface(c,layer,end_x,end_y)},0,orientation(layer,end_x,end_y),layer,track.volume_scale},true,false,layer);
+        if(!track.join_previous) {
+            tip={x,y,coupon_surface(c,layer,x,y)};
+            waypoint(tip,orientation(layer,x,y),"lift",out.samples.back().extrusion,false);
+            if(!first) waypoint(tip,orientation(layer,x,y),"transition",out.samples.back().extrusion+c.retract,false);
+        }
+        move({0,"extrusion",{end_x,end_y,coupon_surface(c,layer,end_x,end_y)},0,orientation(layer,end_x,end_y),layer,track.volume_scale,
+              path_id,leg_id,track.close_loop},true,false,layer);
         first=false;
     }
     auto last=out.samples.back();

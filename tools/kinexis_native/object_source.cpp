@@ -13,12 +13,12 @@ namespace {
 void require(bool value,const char* message) {if(!value) throw std::invalid_argument(message);}
 bool close(double a,double b) {return std::abs(a-b)<=1e-6;}
 }
-kinexis::CouponLayers object_layers(const kinexis::CouponConfig& c,bool perimeters,bool alternate,bool taper,const std::string& stl_path) {
+kinexis::CouponLayers object_layers(const kinexis::CouponConfig& c,bool perimeters,bool alternate,bool taper,const std::string& stl_path,bool outline,bool joined) {
     using namespace Slic3r;
     auto config=DynamicPrintConfig::full_print_config_with({
         {"layer_height",c.layer_height},{"first_layer_height",c.layer_height},
         {"extrusion_width",c.bead_width},{"infill_extrusion_width",c.bead_width},
-        {"first_layer_extrusion_width",c.bead_width},{"perimeters",perimeters?1:0},
+        {"first_layer_extrusion_width",c.bead_width},{"perimeters",perimeters||outline?1:0},
         {"top_solid_layers",0},{"bottom_solid_layers",0},
         {"top_solid_min_thickness",0.0},{"bottom_solid_min_thickness",0.0},
         {"fill_density","20%"},{"fill_pattern",alternate?"rectilinear":"alignedrectilinear"},
@@ -26,6 +26,9 @@ kinexis::CouponLayers object_layers(const kinexis::CouponConfig& c,bool perimete
         {"skirts",0},{"brim_width",0.0},{"elefant_foot_compensation",0.0},
         {"ensure_vertical_shell_thickness","disabled"}
     });
+    if(outline) config.set_deserialize_strict({{"fill_density","0%"},{"perimeter_generator","classic"},
+        {"perimeter_extrusion_width",c.bead_width},{"external_perimeter_extrusion_width",c.bead_width}});
+    if(joined) config.set_deserialize_strict({{"infill_anchor",1000.0},{"infill_anchor_max",1000.0}});
     Model model;
     auto mesh=make_cube(c.x_max-c.x_min,c.y_max-c.y_min,c.layers*c.layer_height);
     mesh.translate(float(c.x_min),float(c.y_min),0);
@@ -60,24 +63,40 @@ kinexis::CouponLayers object_layers(const kinexis::CouponConfig& c,bool perimete
                 for(const auto* child:collection->entities) visit(*child);
                 return;
             }
+            const auto* loop=dynamic_cast<const ExtrusionLoop*>(&entity);
             const auto* path=dynamic_cast<const ExtrusionPath*>(&entity);
-            require(path && path->role()==ExtrusionRole::InternalInfill,"native extrusion role is unsupported");
-            require(path->polyline.points.size()==2,"native path turns/joins are unsupported");
+            if(loop) {
+                require(outline && loop->paths.size()==1,"native multi-flow perimeter loop is unsupported");
+                path=&loop->paths.front();
+            }
+            require(path && (outline?(path->role()==ExtrusionRole::ExternalPerimeter || path->role()==ExtrusionRole::Perimeter):
+                                      path->role()==ExtrusionRole::InternalInfill),"native extrusion role is unsupported");
+            require(outline?(loop && path->polyline.points.size()>=5 && path->polyline.points.front()==path->polyline.points.back()):
+                            (joined?path->polyline.points.size()>=2:path->polyline.points.size()==2),"native path turns/joins are unsupported");
             require(close(path->width(),c.bead_width) && close(path->height(),c.layer_height),
                     "native source width/height differs from bead model");
             const double expected=c.bead_width*c.layer_height-(1-3.14159265358979323846/4)*c.layer_height*c.layer_height;
             require(c.bead_width>=c.layer_height && close(path->mm3_per_mm(),expected),
                     "native source flow is unsupported");
-            const auto a=path->polyline.points.front()+object.center_offset();
-            const auto b=path->polyline.points.back()+object.center_offset();
-            tracks.push_back({{unscale<double>(a.x()),unscale<double>(a.y())},
-                              {unscale<double>(b.x()),unscale<double>(b.y())},
-                              path->mm3_per_mm()/(c.bead_width*c.layer_height)});
+            for(size_t j=1;j<path->polyline.points.size();++j) {
+                const auto a=path->polyline.points[j-1]+object.center_offset();
+                const auto b=path->polyline.points[j]+object.center_offset();
+                tracks.push_back({{unscale<double>(a.x()),unscale<double>(a.y())},
+                                  {unscale<double>(b.x()),unscale<double>(b.y())},
+                                  path->mm3_per_mm()/(c.bead_width*c.layer_height),j>1,
+                                  j+1==path->polyline.points.size() && path->polyline.points.front()==path->polyline.points.back()});
+            }
         };
         for(const auto* region:layer->regions()) {
-            require(close(region->region().config().fill_density.value,20),"native source density differs from fixture");
-            require(region->perimeters().empty() && region->thin_fills().empty(),"native perimeter/thin paths are unsupported");
-            visit(region->fills());
+            require(close(region->region().config().fill_density.value,outline?0:20),"native source density differs from fixture");
+            require(region->thin_fills().empty(),"native thin paths are unsupported");
+            if(outline) {
+                require(region->fills().empty(),"outline profile contains unsupported infill");
+                visit(region->perimeters());
+            } else {
+                require(region->perimeters().empty(),"native perimeter/thin paths are unsupported");
+                visit(region->fills());
+            }
         }
         require(!tracks.empty(),"native object layer has no paths");
         layers.push_back(std::move(tracks));

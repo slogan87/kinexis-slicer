@@ -5,7 +5,8 @@ It generates aligned rectilinear fill for the configured rectangular domain,
 with 20% density and disconnected anchors. Every returned two-point path is
 passed to the planner in native order and direction, repeated identically over
 all configured layers. There is no synthetic-row replacement or path filtering.
-Any native polyline with a turn or join rejects the complete run.
+Default mode rejects joined polylines. Explicit joined/outline profiles use the
+bounded corner and seam policy described below.
 
 Configure the normal PrusaSlicer build with `-DKINEXIS_NATIVE_DIAGNOSTICS=ON`.
 The default is OFF. Build target `kinexis-native-infill`, then run, for example
@@ -27,8 +28,8 @@ material dose. Source path coordinates and actual warped run endpoints/dose
 appear in JSON only after complete scene/history checks succeed. With `--fit`,
 the actual imported first-layer footprint must also pass assessment against the
 specified planar substrate G-code. Without it, `first_interface_fit_checked` is
-false. `--connected` deliberately enables native anchor connections for a
-rejection control; supported turns are not inferred or silently separated.
+false. `--connected` enables bounded orthogonal native anchor connections in
+the geometry-only fill diagnostic; no native path is silently separated.
 
 The test independently integrates volume from native path coordinates and
 checks that all paths retain their endpoints, order, direction and layer
@@ -56,7 +57,8 @@ and flow are preserved. Upper paths must have established centerline support
 from the preceding layer, as described below. Nothing is filtered out to pass.
 Instance translation is explicitly 100,100; paths map back into the bed-local
 model frame, matching the substrate fit registration. Variable layer heights,
-perimeters, thin paths, native support extrusions and turns reject. Negative
+perimeters, thin paths, native support extrusions and turns reject in the default
+profile. Explicit outline/joined profiles are described below. Negative
 controls are `--object-perimeters` and `--object-alternate`.
 
 The object fixture supplies five paths per layer: 120 tracks and 38,878 samples.
@@ -74,7 +76,8 @@ samples, with modeled volume 157.299089 mm³ and dose bound 0.075024 mm³.
 
 The bounded support gate requires both endpoints of every upper straight path
 to lie on and within one preceding-layer straight path. Collinearity and
-longitudinal containment use a 1e-8 mm numerical tolerance; no paths are snapped
+longitudinal containment use a 1e-8 mm numerical tolerance for independent paths;
+explicit joined paths use the native-grid tolerance described below. No paths are snapped
 or extended. This admits shrinking centerlines and disappearing lanes. It
 rejects a new lane, an overhanging endpoint, or a perpendicular crossing that
 only has support at one point. Multiple prior paths are not merged to infer
@@ -138,7 +141,7 @@ collection-order paths; GCodeWriter travel, sorting and retraction are replaced
 by the bounded diagnostic planner's cleared travel and retiming.
 
 This connects native infill and restricted sliced objects to validated motion
-diagnostics. ASCII STL/3MF, mesh repair, general perimeters, joined infill,
+diagnostics. ASCII STL/3MF, mesh repair, general perimeter/infill contacts,
 general layer patterns, GUI settings and GCodeWriter firmware output remain open.
 The fixture remains sparse and uses a virtual bed model. Physical registration,
 real linkage calibration and commissioning remain open; `printer_safe` and
@@ -184,8 +187,54 @@ linear world/actuator interpolation. This CSV is a review format, not firmware
 G-code or the legacy `kinexis-sim` input schema. The standalone raw coupon CSV
 command retains its existing separate behavior.
 
-Fourteen native cases now include independent checks of every exported row's
+Seventeen native cases now include independent checks of every exported row's
 world geometry, actuator reconstruction, timing/speed limits, layer/flow data
 and integrated extrusion. Controls cover failed preflights/fit, output creation
 failure, existing-file preservation and two runs competing for one filename.
 Fresh-substrate integration exports the imported taper's complete checked CSV.
+
+## Bounded outlines and joined infill
+
+`--object-outline` slices a single-wall rectangular outline using classic
+perimeters, explicit matching widths, and zero infill. `--object-joined` slices
+20% aligned infill with native anchor connections. For imported binary models,
+use `--stl INPUT.stl --outline` or `--stl INPUT.stl --joined-infill`. A structurally
+valid imported model can still reject if its paths violate the supported shape.
+
+Only axis-aligned, 90-degree turns are supported. Each leg must be at least
+4*bead_width long, with constant flow through the path. Closed loops must have
+at least four legs and a valid orthogonal closing seam. Multi-flow perimeter
+loops, diagonal/short connectors, reversals and arbitrary corners reject.
+No vertices or legs are removed to make a path pass. Retraction and cleared
+travel occur between paths; extrusion remains continuous through their corners.
+An inward-tapering wall may still fail centerline support even though the
+earlier independent-infill taper case passes; finite bead-width support for
+laterally shifting walls is not inferred by this model.
+
+[MATERIAL_MODEL.md](../kinexis_sim/MATERIAL_MODEL.md) defines the finite local
+contact exceptions and their independent replay checks. Non-adjacent material
+remains checked even within the same path. First-interface assessment now uses
+each leg's actual footprint instead of filling the whole path's bounding box.
+Unprinted interior is not added to the requested contact footprint.
+
+Joined-path centerline support uses a 2e-6 mm numerical tolerance for native
+scaled-coordinate variation between layers; independent-path tolerance remains
+1e-8 mm. This does not move source coordinates or relax motion error bounds.
+The rectangular outline produces 96 legs and 21,786 samples over 24 layers;
+the native joined-infill case produces 216 legs and 42,353 samples. Both pass
+scene/history and first-interface fit checks. Fresh-substrate integration also
+checks these profiles and their imported-box equivalents through CSV export.
+
+`source_layers` path rows append `join_previous` and `close_loop` after rho.
+The JSON report identifies `outline_profile`/`joined_infill_profile`, and includes
+corner/seam permitted-contact counters. `warped_tracks` summarizes each leg,
+including legs of continuous paths. CSV appends `path_id`, `leg_id` and
+`closing_leg`: positive identities mark a continuous path, while zero identities
+retain the legacy independent-track meaning. The closing marker applies to
+all intervals of a closing leg, not just its final sample.
+
+Mixed wall-and-infill contact is still unsupported: combining the two profiles
+rejects, and the original `--object-perimeters` mixed fixture remains a rejection
+control. Overlapping adjacent beads, general corner angles, corner pressure,
+acceleration/blending and physical seam behavior remain unvalidated. This is
+still diagnostic motion data with `printer_safe: false` and no firmware export.

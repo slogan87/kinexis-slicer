@@ -487,3 +487,34 @@ creation. Fresh-substrate integration passes through imported taper CSV export.
 A local sample contains 31,106 samples and 120 tracks. This is diagnostic data,
 not production G-code; physical bead support and firmware export remain open.
 See `tools/kinexis_native/README.md` for the schema and commands.
+
+## 2026-12-04: bounded perimeters and joined infill
+
+Added explicit native profiles `--object-outline` (single classic perimeter,
+zero infill) and `--object-joined` (connected 20% aligned infill). Binary STL
+imports can select `--outline` or `--joined-infill`. Native paths remain intact;
+no vertices or legs are filtered to make them pass. Only axis-aligned right-angle
+turns, constant flow and legs at least four bead widths long are supported.
+
+Material replay assigns each leg a distinct identity. Contact with the previous
+leg is permitted only when both bounded tip/cell footprints lie inside a local
+radius of two bead widths around the shared vertex. A validated closing seam
+has a similarly local first-leg exception. Other material, including non-adjacent
+legs of the same path, remains checked. Joined intervals are limited to a quarter
+bead width in XY. Tests reject non-adjacent self-crossings, absent seam permission,
+forged identities, short/disconnected legs and oversized tools.
+
+First-interface fit now follows individual leg footprints rather than filling
+the bounding-box interior of a loop. Joined centerline support allows 2e-6 mm
+native-grid variation (independent paths retain 1e-8 mm), without snapping source
+coordinates or relaxing motion bounds. CSV adds path/leg/closing metadata.
+
+All eleven core groups and seventeen native cases pass locally, including fresh
+substrate slicing and CSV export for native/imported profiles. The rectangular
+outline produces 96 legs and 21,786 samples; native connected infill produces
+216 legs and 42,353 samples over 24 layers.
+
+Mixed wall/infill contact remains rejected, as do unsupported angles, variable
+flow loops and laterally shifting walls without established support. Corner
+pressure, thermal behavior, acceleration/blending and physical seam behavior
+remain unvalidated. There is still no production printer G-code export.

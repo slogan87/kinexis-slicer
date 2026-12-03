@@ -270,13 +270,68 @@ class NativeInfill(unittest.TestCase):
                 self.assertEqual(result.stdout,'')
                 self.assertFalse(output.exists())
 
-    def test_connected_native_paths_reject(self):
-        result=subprocess.run([EXE,str(FIXTURES/'virtual-bed.machine'),
-                               str(FIXTURES/'transition-coupon.cfg'),str(FIXTURES/'coupon.scene'),
-                               '--connected'],capture_output=True,text=True,timeout=45)
-        self.assertNotEqual(result.returncode,0)
-        self.assertIn('turns/joins',result.stderr)
-        self.assertEqual(result.stdout,'')
+    def test_connected_native_paths(self):
+        result=self.run_case(FIXTURES/'transition-coupon.cfg',('--connected',))
+        self.assertEqual(result.returncode,0,result.stderr)
+        report=json.loads(result.stdout)
+        self.assertGreater(report['permitted_corner_pairs'],0)
+        self.assertEqual(report['permitted_seam_pairs'],0)
+        self.check_geometry_and_variable_dose(report)
+
+    def test_native_outline_and_continuous_corner_csv(self):
+        with tempfile.TemporaryDirectory() as folder:
+            output=Path(folder)/'outline.csv'
+            result=self.run_case(FIXTURES/'transition-coupon.cfg',('--object-outline','--csv',str(output)))
+            self.assertEqual(result.returncode,0,result.stderr)
+            report=json.loads(result.stdout)
+            self.assertGreater(report['permitted_corner_pairs'],0)
+            self.assertGreater(report['permitted_seam_pairs'],0)
+            self.assertTrue(report['native_planar_flow_preserved'])
+            self.check_geometry_and_variable_dose(report)
+            with output.open(newline='') as stream:
+                rows=[{k:v if k=='kind' else float(v) for k,v in row.items()} for row in csv.DictReader(stream)]
+            turns=0; closed=0
+            for a,b in zip(rows,rows[1:]):
+                dt=b['time']-a['time']; self.assertGreater(dt,0)
+                for key,limit in [('world_x',100),('world_y',100),('world_z',30),('axis_U',10),('axis_V',10),('axis_W',10),('e',25)]:
+                    self.assertLessEqual(abs(b[key]-a[key])/dt,limit+1e-8)
+                if b['kind']=='extrusion':
+                    self.assertGreater(b['e'],a['e'])
+                    self.assertLessEqual(math.hypot(b['x']-a['x'],b['y']-a['y']),0.1+1e-9)
+                    if a['kind']=='extrusion' and b['leg_id']!=a['leg_id']:
+                        turns+=1
+                        self.assertEqual(b['path_id'],a['path_id'])
+                        self.assertEqual(b['leg_id'],a['leg_id']+1)
+                elif a['kind']=='extrusion' and a['closing_leg']:
+                    closed+=1
+            self.assertEqual(turns,24*3)
+            self.assertEqual(closed,24)
+
+    def test_joined_object_infill(self):
+        result=self.run_case(FIXTURES/'transition-coupon.cfg',('--object-joined',))
+        self.assertEqual(result.returncode,0,result.stderr)
+        report=json.loads(result.stdout)
+        self.assertTrue(report['native_planar_flow_preserved'])
+        self.assertGreater(report['permitted_corner_pairs'],0)
+        self.assertEqual(report['permitted_seam_pairs'],0)
+        self.check_geometry_and_variable_dose(report)
+
+    def test_imported_outline_and_joined_profiles(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source=Path(folder)/'box.stl'; source.write_bytes(binary_stl(*box()))
+            for profile in ('--outline','--joined-infill'):
+                with self.subTest(profile=profile):
+                    result=self.run_case(FIXTURES/'transition-coupon.cfg',('--stl',str(source),profile))
+                    self.assertEqual(result.returncode,0,result.stderr)
+                    report=json.loads(result.stdout)
+                    self.assertTrue(report['stl_imported'])
+                    self.assertTrue(report['native_planar_flow_preserved'])
+                    self.assertGreater(report['permitted_corner_pairs'],0)
+                    self.check_geometry_and_variable_dose(report)
+            result=self.run_case(FIXTURES/'transition-coupon.cfg',('--stl',str(source),'--outline','--joined-infill'))
+            self.assertNotEqual(result.returncode,0)
+            self.assertIn('mixed perimeter/infill',result.stderr)
+            self.assertEqual(result.stdout,'')
 
     def test_first_interface_failure_rejects(self):
         with tempfile.TemporaryDirectory() as folder:

@@ -28,6 +28,44 @@ int main() {
         check(stats.permitted_contact_pairs>0,"intended fresh contact not exercised");
         reject([&]{check_material(c,actual,0.2,0.02,1);},"work budget");
         auto transition=read_coupon(fixtures+"/transition-coupon.cfg");
+        std::vector<CouponTrack> rectangle={{{-8,-3},{8,-3},1,false,false},{{8,-3},{8,3},1,true,false},
+                                             {{8,3},{-8,3},1,true,false},{{-8,3},{-8,-3},1,true,true}};
+        auto perimeter=make_coupon(machine,transition,rectangle);
+        auto perimeter_stats=check_material(transition,perimeter,0.2,0.02,transition.material_work_budget);
+        check(perimeter_stats.tracks==96,"perimeter legs lost");
+        check(perimeter_stats.permitted_corner_pairs>0 && perimeter_stats.permitted_seam_pairs>0,"joint contact gates not exercised");
+        auto bad_identity=perimeter;
+        for(auto& frame:bad_identity.frames) if(frame.source.path_id==1 && frame.source.leg_id==2) {
+            frame.source.leg_id=3; break;
+        }
+        reject([&]{check_material(transition,bad_identity,0.2,0.02,transition.material_work_budget);},"consecutive right-angle");
+        bad_identity=perimeter;
+        for(auto& frame:bad_identity.frames) if(frame.source.path_id==2) frame.source.path_id=1;
+        reject([&]{check_material(transition,bad_identity,0.2,0.02,transition.material_work_budget);},"joined path start");
+        bad_identity=perimeter;
+        for(auto& frame:bad_identity.frames) if(frame.source.path_id==1 && frame.source.leg_id==1) {
+            frame.source.closing_leg=true; break;
+        }
+        reject([&]{check_material(transition,bad_identity,0.2,0.02,transition.material_work_budget);},"joined path start");
+        reject([&]{check_material(transition,perimeter,0.5,0.02,transition.material_work_budget);},"contact radius");
+        auto no_seam=perimeter;
+        for(auto& frame:no_seam.frames) frame.source.closing_leg=false;
+        reject([&]{check_material(transition,no_seam,0.2,0.02,transition.material_work_budget);},"prior material");
+        auto bad_rectangle=rectangle; bad_rectangle[0].start[0]=7.5;
+        reject([&]{make_coupon(machine,transition,bad_rectangle);},"leg is too short");
+        bad_rectangle=rectangle; bad_rectangle[1].start[1]+=0.01;
+        reject([&]{make_coupon(machine,transition,bad_rectangle);},"contiguous right-angle");
+        auto quantum=CouponLayers(size_t(transition.layers),rectangle);
+        for(auto& leg:quantum[1]) {leg.start[1]+=1e-6; leg.end[1]+=1e-6;}
+        check(!make_coupon_layers(machine,transition,quantum).frames.empty(),"native source-grid allowance rejected");
+        quantum=CouponLayers(size_t(transition.layers),rectangle);
+        for(auto& leg:quantum[1]) {leg.start[1]+=3e-6; leg.end[1]+=3e-6;}
+        reject([&]{make_coupon_layers(machine,transition,quantum);},"centerline support");
+        std::vector<CouponTrack> crossing={{{-8,-3},{8,-3},1,false,false},{{8,-3},{8,3},1,true,false},
+            {{8,3},{-4,3},1,true,false},{{-4,3},{-4,-4},1,true,false},{{-4,-4},{4,-4},1,true,false},
+            {{4,-4},{4,2},1,true,false}};
+        auto crossing_motion=make_coupon(machine,transition,crossing);
+        reject([&]{check_material(transition,crossing_motion,0.2,0.02,transition.material_work_budget);},"prior material");
         auto changed=make_coupon(machine,transition);
         size_t first=0;
         while(changed.frames.at(first).source.kind!="extrusion") ++first;

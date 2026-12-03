@@ -27,7 +27,12 @@ struct CouponResult {
     double minimum_interlayer_gap=0,maximum_interlayer_gap=0;
 };
 // Bed-local planar straight path, with constant relative flow within the path.
-struct CouponTrack {std::array<double,2> start,end; double volume_scale=1;};
+struct CouponTrack {
+    std::array<double,2> start,end;
+    double volume_scale=1;
+    // Continue deposition from the preceding leg; optionally close this path.
+    bool join_previous=false,close_loop=false;
+};
 using CouponLayers=std::vector<std::vector<CouponTrack>>;
 double coupon_fraction(const CouponConfig& config,int layer);
 double coupon_surface(const CouponConfig& config,int layer,double x,double y);

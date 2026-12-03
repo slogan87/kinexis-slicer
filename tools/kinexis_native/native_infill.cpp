@@ -12,8 +12,8 @@
 
 int main(int argc,char** argv) {
     try {
-        if(argc<4) throw std::invalid_argument("usage: kinexis-native-infill MACHINE COUPON SCENE [--object | --stl INPUT.stl] [--fit FIT_CONFIG PLANAR_GCODE] [--csv NEW_FILE]");
-        bool connected=false,fit_requested=false,object_mode=false,perimeters=false,alternate=false,taper=false;
+        if(argc<4) throw std::invalid_argument("usage: kinexis-native-infill MACHINE COUPON SCENE [--object | --object-outline | --object-joined | --stl INPUT.stl] [--outline | --joined-infill] [--fit FIT_CONFIG PLANAR_GCODE] [--csv NEW_FILE]");
+        bool connected=false,fit_requested=false,object_mode=false,perimeters=false,alternate=false,taper=false,outline=false,joined=false;
         std::string fit_path,gcode_path,stl_path,csv_path;
         for(int i=4;i<argc;++i) {
             std::string flag=argv[i];
@@ -22,6 +22,10 @@ int main(int argc,char** argv) {
             else if(flag=="--object-perimeters" && !object_mode) object_mode=perimeters=true;
             else if(flag=="--object-alternate" && !object_mode) object_mode=alternate=true;
             else if(flag=="--object-taper" && !object_mode) object_mode=taper=true;
+            else if(flag=="--object-outline" && !object_mode) object_mode=outline=true;
+            else if(flag=="--object-joined" && !object_mode) object_mode=joined=true;
+            else if(flag=="--outline" && !outline) outline=true;
+            else if(flag=="--joined-infill" && !joined) joined=true;
             else if(flag=="--stl" && !object_mode && i+1<argc) {
                 object_mode=true; stl_path=argv[++i];
                 if(stl_path.empty()) throw std::invalid_argument("input STL path must not be empty");
@@ -34,6 +38,8 @@ int main(int argc,char** argv) {
             } else throw std::invalid_argument("unknown, repeated or incomplete native option");
         }
         if(connected && object_mode) throw std::invalid_argument("connected object mode is unsupported");
+        if((outline || joined) && !object_mode) throw std::invalid_argument("outline/joined profile requires an object source");
+        if(outline && joined) throw std::invalid_argument("mixed perimeter/infill contact is unsupported");
         if(!csv_path.empty() && !fit_requested) throw std::invalid_argument("native motion CSV export requires --fit");
         const auto machine=kinexis::read_machine(argv[1]);
         const auto config=kinexis::read_coupon(argv[2]);
@@ -42,7 +48,7 @@ int main(int argc,char** argv) {
         using namespace Slic3r;
         std::vector<kinexis::CouponTrack> tracks;
         kinexis::CouponLayers layers;
-        if(object_mode) layers=object_layers(config,perimeters,alternate,taper,stl_path);
+        if(object_mode) layers=object_layers(config,perimeters,alternate,taper,stl_path,outline,joined);
         else {
             Polygon polygon;
             for(const auto& p:std::vector<Vec2d>{{config.x_min,config.y_min},{config.x_max,config.y_min},
@@ -57,10 +63,13 @@ int main(int argc,char** argv) {
             params.density=0.2f;
             if(!connected) {params.anchor_length=0; params.anchor_length_max=0;}
             for(const auto& path:fill.fill_surface(&surface,params)) {
-                if(path.points.size()!=2) throw std::invalid_argument("native path turns/joins are unsupported");
-                const auto& a=path.points.front(); const auto& b=path.points.back();
-                tracks.push_back({{unscale<double>(a.x()),unscale<double>(a.y())},
-                                  {unscale<double>(b.x()),unscale<double>(b.y())}});
+                if(path.points.size()<2 || (!connected && path.points.size()!=2)) throw std::invalid_argument("native path turns/joins are unsupported");
+                for(size_t j=1;j<path.points.size();++j) {
+                    const auto& a=path.points[j-1]; const auto& b=path.points[j];
+                    tracks.push_back({{unscale<double>(a.x()),unscale<double>(a.y())},
+                                      {unscale<double>(b.x()),unscale<double>(b.y())},1,j>1,
+                                      connected && path.points.size()>2 && j+1==path.points.size() && path.points.front()==path.points.back()});
+                }
             }
             layers=kinexis::CouponLayers(size_t(config.layers),tracks);
         }
@@ -74,7 +83,8 @@ int main(int argc,char** argv) {
             if(!in) throw std::invalid_argument("cannot open planar substrate G-code");
             std::string bytes((std::istreambuf_iterator<char>(in)),std::istreambuf_iterator<char>());
             auto report=kinexis::check_substrate_fit(config,motion,kinexis::decode_gcode(bytes,fit.home),fit);
-            if(!report.passed_fit()) throw std::invalid_argument("native first-interface fit failed or unresolved");
+            if(!report.passed_fit()) throw std::invalid_argument("native first-interface fit failed or unresolved: failed="+
+                std::to_string(report.failed)+", uncertain="+std::to_string(report.uncertain));
         }
         if(!csv_path.empty()) write_motion_csv_new(csv_path,machine,config,motion);
         std::cout<<std::setprecision(17)<<"{\"source\":\""<<(object_mode?"libslic3r::PrintObject":"libslic3r::FillAlignedRectilinear")
@@ -92,7 +102,8 @@ int main(int argc,char** argv) {
             if(k) std::cout<<','; std::cout<<'[';
             for(size_t i=0;i<layers[k].size();++i) {
                 if(i) std::cout<<','; const auto& t=layers[k][i];
-                std::cout<<'['<<t.start[0]<<','<<t.start[1]<<','<<t.end[0]<<','<<t.end[1]<<','<<t.volume_scale<<']';
+                std::cout<<'['<<t.start[0]<<','<<t.start[1]<<','<<t.end[0]<<','<<t.end[1]<<','<<t.volume_scale
+                         <<','<<t.join_previous<<','<<t.close_loop<<']';
             }
             std::cout<<']';
         }
@@ -102,7 +113,8 @@ int main(int argc,char** argv) {
         for(size_t i=1;i<motion.samples.size();++i) if(motion.samples[i].kind=="extrusion") {
             const auto& a=motion.samples[i-1];
             size_t j=i;
-            while(j+1<motion.samples.size() && motion.samples[j+1].kind=="extrusion") ++j;
+            while(j+1<motion.samples.size() && motion.samples[j+1].kind=="extrusion" &&
+                  motion.samples[j+1].leg_id==motion.samples[i].leg_id) ++j;
             const auto& b=motion.samples[j];
             if(run++) std::cout<<',';
             std::cout<<'['<<b.layer;
@@ -122,6 +134,10 @@ int main(int argc,char** argv) {
             <<",\"planned_interlayer_gap_upper_mm\":"<<motion.maximum_interlayer_gap
             <<",\"scene_collision_checked\":true,\"tip_vs_prior_tracks_checked\":true"
             <<",\"first_interface_fit_checked\":"<<(fit_requested?"true":"false")
+            <<",\"outline_profile\":"<<(outline?"true":"false")
+            <<",\"joined_infill_profile\":"<<(joined || connected?"true":"false")
+            <<",\"permitted_corner_pairs\":"<<checked.material.permitted_corner_pairs
+            <<",\"permitted_seam_pairs\":"<<checked.material.permitted_seam_pairs
             <<",\"motion_csv_written\":"<<(!csv_path.empty()?"true":"false")
             <<",\"firmware_exported\":false,\"printer_safe\":false}\n";
     } catch(const std::exception& e) {std::cerr<<"Native infill rejected: "<<e.what()<<'\n'; return 1;}

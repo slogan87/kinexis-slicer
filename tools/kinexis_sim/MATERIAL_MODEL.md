@@ -1,7 +1,7 @@
 # Chronological tip versus deposited material
 
-This model is restricted to the generated quadratic coupon's straight, monotone
-raster tracks and bounded linear machine-axis interpolation. It is a virtual
+This model is restricted to straight monotone legs, bounded orthogonal joints
+and closing seams, with bounded linear machine-axis interpolation. It is a virtual
 local-tangent bead model, not measured bead physics or a general mesh/infill
 collision engine. `printer_safe` remains false.
 
@@ -48,7 +48,7 @@ accounted for; deposition requires recovered E and nonzero XY displacement.
 
 Continuous extrusion intervals form a new track only when they lie on a
 configured layer, follow its normal and move along a fixed, positive XY
-direction. Reversal, turning or layer changes within that run reject.
+direction. Reversal, unmarked turning or layer changes within that leg reject.
 Contact with earlier cells of **that same active track** is permitted: the
 nozzle disk overlaps the freshly deposited trailing bead during forward motion.
 Other tracks retain normal collision checks, including prior layers.
@@ -60,9 +60,43 @@ It cannot be reacquired by returning to a completed track. A new extrusion run
 does not inherit the old run's exemption. Stationary recovery still needs
 retraction debt; it cannot invent an unmodeled blob at a contact point.
 
-This deliberately does not authorize adjacent overlapping infill, perimeter
-corners, resumed seams, wiping on material or arbitrary track welding. Dense
-same-layer joins can reject and need a future, explicit contact model.
+This does not authorize adjacent overlapping infill, resumed seams, wiping on
+material or arbitrary track welding. Marked orthogonal joints use the additional
+restricted policy below; other same-layer contacts still reject.
+
+## Bounded orthogonal corners and closing seams
+
+Joined paths carry positive, increasing path identities and consecutive leg
+identities. A leg is axis-aligned, monotone and at least 4*w long. Turns must be
+90 degrees with unchanged layer and relative flow; source endpoints coincide.
+All joined deposition intervals have XY length <=w/4. The planner enforces
+these rules, and material replay independently checks the emitted metadata,
+direction, length, layer, normal and dose.
+
+The contact radius is R=2*w (0.8 mm for the current fixture). An additional
+size gate requires `sqrt(2)*(w/2 + g_max*S + 2*e + tip_radius + margin + w/4)<=R`.
+This keeps oversized tools/bounds outside the supported joint model. The full
+old bead-cell XY box and full current tip-interval XY box must both fit inside
+the radius around the shared vertex before contact with the preceding leg is
+permitted. Cells outside that neighborhood retain normal collision checks.
+
+A closing leg additionally permits contact with the first leg only inside the
+same bounded neighborhood of the original path start. It must be leg four or
+later, finish at the origin, turn orthogonally to the first leg, and end the
+path. Closure is checked before success is reported. That local seam allowance
+survives only the existing stationary/vertical, unchanged-pose endpoint
+departure rule. Returning to a completed path cannot reacquire it.
+
+Every leg gets a distinct material-track identity. Other, non-adjacent legs
+retain collision checks even when they belong to the same path. There is no
+whole-path collision exemption. Tool bodies retain their separate scene checks.
+Counters `permitted_corner_pairs` and `permitted_seam_pairs` record use of the
+new exceptions. Tests include missing seam authorization, non-adjacent
+self-crossing, invalid identities, short/disconnected legs and oversized tools.
+
+This is a declared virtual fresh-bead contact model, not measured corner
+pressure, thermal behavior or bead shape. Acceleration, corner blending and
+jerk remain unmodeled; continuous endpoint commands are not printer-ready code.
 
 ## Integration and limits
 
@@ -105,7 +139,9 @@ exception or bypass the chronological check.
 
 The per-layer planner also requires every upper straight centerline to be
 contained in one collinear preceding-layer centerline (1e-8 mm numerical
-tolerance). This is a restricted virtual support criterion, not a physical
+tolerance for independent paths, 2e-6 mm for joined paths to accommodate native
+one-micrometre scaled-coordinate variations). Coordinates are never snapped.
+This is a restricted virtual support criterion, not a physical
 bead-coverage or load proof. It rejects new lanes, extended endpoints and
 crossings; nested shrinking paths and removed lanes can pass. History remains
 chronological and keeps all previously deposited cells when lanes disappear.

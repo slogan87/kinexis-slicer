@@ -54,9 +54,14 @@ with tempfile.TemporaryDirectory(prefix="kinexis-substrate-") as folder:
         if name == "transition" and native:
             imported=folder / "imported-taper.stl"
             imported.write_bytes(binary_stl(*box(0.8)))
-            for mode in ([], ["--object"], ["--object-taper"], ["--stl",str(imported)]):
-                motion_csv=folder / "imported-motion.csv"
-                csv_flags=["--csv",str(motion_csv)] if mode and mode[0]=="--stl" else []
+            imported_box=folder / "imported-box.stl"
+            imported_box.write_bytes(binary_stl(*box()))
+            modes=([],["--object"],["--object-taper"],["--stl",str(imported)],
+                   ["--object-outline"],["--object-joined"],["--stl",str(imported_box),"--outline"],
+                   ["--stl",str(imported_box),"--joined-infill"])
+            for mode_index,mode in enumerate(modes):
+                motion_csv=folder / ("checked-motion-"+str(mode_index)+".csv")
+                csv_flags=["--csv",str(motion_csv)] if mode and mode[0] in ("--stl","--object-outline","--object-joined") else []
                 result = subprocess.run([native, str(fixtures / "virtual-bed.machine"), str(fixtures / coupon),
                                          str(fixtures / "coupon.scene"), "--fit",
                                          str(fixtures / "substrate-fit.cfg"), str(source), *mode, *csv_flags],

@@ -60,6 +60,28 @@ MaterialResult check_material(const CouponConfig& c,const CouponResult& motion,d
     size_t track=0,last_track=0;
     Vec3 direction{},last_tip{}; Pose last_pose{};
     double track_layer=0,track_scale=1,debt=0;
+    int path_id=0,leg_id=0,max_path_id=0;
+    size_t previous_leg=0,first_leg=0;
+    double leg_length=0;
+    Vec3 corner{},origin{},first_direction{};
+    bool closing=false,closed_path=false;
+    const double joint_radius=2*c.bead_width;
+    auto near_joint=[&](const Bounds& box,const Vec3& point) {
+        double x=std::max(std::abs(box.minimum[0]-point[0]),std::abs(box.maximum[0]-point[0]));
+        double y=std::max(std::abs(box.minimum[1]-point[1]),std::abs(box.maximum[1]-point[1]));
+        return x*x+y*y<=joint_radius*joint_radius;
+    };
+    auto finish_leg=[&](const Vec3& endpoint,bool final) {
+        if(path_id==0) return;
+        need(leg_length+epsilon>=4*c.bead_width,"joined material leg is too short");
+        if(closing) {
+            need(final && leg_id>=4 && close(endpoint[0],origin[0]) && close(endpoint[1],origin[1]) &&
+                 std::abs(direction[0]*first_direction[0]+direction[1]*first_direction[1])<=epsilon,
+                 "invalid material closing seam");
+            closed_path=true;
+        }
+        if(final) need(leg_id>=2,"joined material path has only one leg");
+    };
     for(size_t i=0;i<motion.frames.size();++i) {
         spend(); ++result.intervals_checked;
         const auto& a=motion.frames[i?i-1:0].source; const auto& b=motion.frames[i].source;
@@ -81,6 +103,8 @@ MaterialResult check_material(const CouponConfig& c,const CouponResult& motion,d
         double gap_max=deposit?std::max(coupon_spacing(c,layer_id,a.tip[0],a.tip[1]),
                                       coupon_spacing(c,layer_id,b.tip[0],b.tip[1])):0;
         if(deposit) {
+            need(b.path_id>=0 && b.leg_id>=0 &&
+                 (b.path_id>0 || (b.leg_id==0 && !b.closing_leg)),where+"invalid joined path metadata");
             need(std::isfinite(b.volume_scale) && b.volume_scale>0 && b.volume_scale<=1,where+"invalid source flow scale");
             need(de>0 && length>0 && debt<=epsilon,where+"deposition requires recovered E and nonzero XY motion");
             double layer=layer_id*c.layer_height;
@@ -92,13 +116,40 @@ MaterialResult check_material(const CouponConfig& c,const CouponResult& motion,d
                      close(slope(s->pose.roll),-2*fraction*c.curvature_y*s->tip[1]) && close(s->pose.lift,c.bed_lift),
                      where+"deposition pose does not match the surface normal");
             }
+            if(b.path_id>0) {
+                double mx=std::max(std::abs(c.x_min),std::abs(c.x_max)),my=std::max(std::abs(c.y_min),std::abs(c.y_max));
+                double gs=std::hypot(2*c.curvature_x*mx,2*c.curvature_y*my);
+                double depth=coupon_spacing(c,c.transition_layers?2:1,mx,my);
+                need(std::isfinite(c.position_tolerance) && c.position_tolerance>0 && error<=c.position_tolerance &&
+                     std::sqrt(2.0)*(c.bead_width/2+depth*gs+2*c.position_tolerance+radius+margin+c.bead_width/4)<=joint_radius,
+                     where+"joined contact radius cannot cover configured tool/bounds");
+                need(length<=c.bead_width/4+epsilon && (std::abs(dx)<=epsilon || std::abs(dy)<=epsilon),
+                     where+"joined material requires short axis-aligned cells");
+            }
             if(!in_track) {
+                if(b.path_id>0) need(b.path_id>max_path_id && b.leg_id==1 && !b.closing_leg,
+                                    where+"invalid joined path start");
                 track=++result.tracks; direction={dx/length,dy/length,0}; track_layer=layer; track_scale=b.volume_scale;
+                path_id=b.path_id; leg_id=b.leg_id; max_path_id=std::max(max_path_id,path_id);
+                leg_length=0; previous_leg=0; first_leg=track; origin=a.tip; first_direction=direction;
+                closing=b.closing_leg; closed_path=false;
             } else {
-                need(close(layer,track_layer) && close(b.volume_scale,track_scale) && dx*direction[0]+dy*direction[1]>0 &&
+                need(close(layer,track_layer) && close(b.volume_scale,track_scale) && b.path_id==path_id,
+                     where+"track layer or source flow change is unsupported");
+                if(b.leg_id!=leg_id) {
+                    finish_leg(a.tip,false);
+                    need(path_id>0 && b.leg_id==leg_id+1 &&
+                         std::abs(dx*direction[0]+dy*direction[1])<=epsilon*length,
+                         where+"joined material requires consecutive right-angle legs");
+                    previous_leg=track; corner=a.tip; track=++result.tracks;
+                    direction={dx/length,dy/length,0}; leg_id=b.leg_id; closing=b.closing_leg; leg_length=0;
+                    need(!closing || leg_id>=4,where+"premature closing seam");
+                }
+                need(b.closing_leg==closing && dx*direction[0]+dy*direction[1]>0 &&
                      std::abs(dx*direction[1]-dy*direction[0])<=epsilon,
                      where+"track reversal/turn, layer or source flow change is unsupported");
             }
+            leg_length+=length;
             double gx=fraction*c.curvature_x*(a.tip[0]+b.tip[0]),gy=fraction*c.curvature_y*(a.tip[1]+b.tip[1]);
             double midpoint_gap=coupon_spacing(c,layer_id,(a.tip[0]+b.tip[0])/2,(a.tip[1]+b.tip[1])/2);
             double estimate=b.volume_scale*c.bead_width*midpoint_gap*std::hypot(length,gx*dx+gy*dy)/std::sqrt(1+gx*gx+gy*gy);
@@ -111,10 +162,13 @@ MaterialResult check_material(const CouponConfig& c,const CouponResult& motion,d
             double volume=de*pi*square(c.filament_diameter)/4;
             need(std::isfinite(volume) && std::isfinite(uncertainty) &&
                  std::abs(volume-estimate)<=uncertainty+1e-9*std::max(1.0,estimate),where+"E disagrees with bead envelope");
-        } else if(de<0) debt-=de;
-        else if(de>0) {
-            need(stationary && debt>0 && de<=debt+epsilon,where+"unmodeled priming/blob or moving recovery");
-            debt=std::max(0.0,debt-de);
+        } else {
+            if(in_track) finish_leg(a.tip,true);
+            if(de<0) debt-=de;
+            else if(de>0) {
+                need(stationary && debt>0 && de<=debt+epsilon,where+"unmodeled priming/blob or moving recovery");
+                debt=std::max(0.0,debt-de);
+            }
         }
         need(std::isfinite(debt),where+"retraction ledger overflow");
         bool endpoint_departure=!deposit && departure && close(a.tip[0],last_tip[0]) && close(a.tip[1],last_tip[1]) &&
@@ -145,6 +199,13 @@ MaterialResult check_material(const CouponConfig& c,const CouponResult& motion,d
             spend(); ++result.candidate_pairs;
             const auto& old=history[id]; if(!overlap(tip,old.box)) continue;
             if(contact_track!=0 && old.track==contact_track) {++result.permitted_contact_pairs; continue;}
+            if(contact_track && path_id>0 && old.track==previous_leg && near_joint(tip,corner) && near_joint(old.box,corner)) {
+                ++result.permitted_contact_pairs; ++result.permitted_corner_pairs; continue;
+            }
+            if(contact_track && path_id>0 && (deposit?closing:closed_path) && old.track==first_leg &&
+               near_joint(tip,origin) && near_joint(old.box,origin)) {
+                ++result.permitted_contact_pairs; ++result.permitted_seam_pairs; continue;
+            }
             throw std::invalid_argument(where+"tip clearance from prior material not established (track "+
                                         std::to_string(old.track)+", interval "+std::to_string(old.interval)+")");
         }
@@ -168,6 +229,7 @@ MaterialResult check_material(const CouponConfig& c,const CouponResult& motion,d
             in_track=true; departure=true; last_track=track; last_tip=b.tip; last_pose=b.pose;
         } else in_track=false;
     }
+    if(in_track) finish_leg(motion.frames.back().source.tip,true);
     return result;
 }
 }

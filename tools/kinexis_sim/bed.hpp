@@ -26,6 +26,8 @@ struct Sample {
     Pose pose;
     int layer=0;
     double volume_scale=1;
+    int path_id=0,leg_id=0;
+    bool closing_leg=false;
 };
 struct Frame { Sample source; Vec3 tip; Vec3 actuators; Pose reconstructed; };
 void validate(const Machine& machine);

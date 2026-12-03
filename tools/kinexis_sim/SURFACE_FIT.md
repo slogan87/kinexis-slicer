@@ -101,3 +101,8 @@ of the curved case. It does not mean every manufacturing candidate passes.
 `printer_safe`, `registration_calibrated`, `complete_curved_job_validated`,
 `planar_build_support_checked` and `planar_motion_limits_checked` remain false
 in the standalone fit report. Motion-limit replay is a separate pipeline check.
+
+For marked joined paths, the assessor constructs a first-layer region per leg.
+It does not treat a closed loop's bounding-box interior as deposited footprint.
+Native outline/joined profiles and imported-box equivalents are included in
+fresh-substrate integration, without changing the selected gap limits.

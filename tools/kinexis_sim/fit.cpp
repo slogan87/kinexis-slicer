@@ -140,7 +140,7 @@ FitResult check_substrate_fit(const CouponConfig& c,const CouponResult& motion,c
         double layer=b.tip[2]-height(c,b.tip[0],b.tip[1]);
         bool first=b.kind=="extrusion" && (b.layer==1 || (b.layer==0 && std::abs(layer-c.layer_height)<1e-8));
         if(first) {
-            if(!run) regions.push_back({std::min(a.tip[0],b.tip[0]),std::max(a.tip[0],b.tip[0]),
+            if(!run || b.path_id!=a.path_id || b.leg_id!=a.leg_id) regions.push_back({std::min(a.tip[0],b.tip[0]),std::max(a.tip[0],b.tip[0]),
                                       std::min(a.tip[1],b.tip[1]),std::max(a.tip[1],b.tip[1])});
             else {auto& r=regions.back(); r.xmin=std::min(r.xmin,b.tip[0]); r.xmax=std::max(r.xmax,b.tip[0]);
                   r.ymin=std::min(r.ymin,b.tip[1]); r.ymax=std::max(r.ymax,b.tip[1]);}
