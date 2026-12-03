@@ -548,3 +548,33 @@ bead adhesion/support and printer firmware export remain open. The next software
 step is to extend checked material contact to adjacent beads/solid regions before
 attempting general model slicing. Duet validation remains after software; Klipper
 is last, matching the owner's machine plans.
+
+## 2026-12-04: bounded adjacent dense raster
+
+Added `--object-dense` and imported-STL `--dense`: 90% aligned straight infill
+without walls or solid layers. A dedicated 8 by 4 mm coupon keeps all paths
+inside the diagnostic resource budgets. Automatic small-area solid infill is
+disabled explicitly; paths are not filtered or changed. The native/imported
+box cases each have 19 lines per layer, 456 tracks and 32,867 checked samples.
+
+Replay permits bounded contact only with the immediately preceding completed
+raster lane on the same layer. Axis, span and flow must match; offsets progress
+monotonically between native rounded-bead pitch and nominal width. Both tip and
+old cell boxes must fit in a local two-width disk about the current projection
+onto that neighbor. Unrelated/older lanes retain collision checks. Existing
+landing/departure phases, dose, normals, support, scene, fit and work limits apply.
+JSON reports adjacent contacts; positive CSV fill identities with zero wall
+reference distinguish raster contact. Native source rows append the raster role.
+
+All eleven core groups and twenty-one native cases pass locally, including
+fresh-substrate checks/CSV for twelve native/imported profiles. Seventy-six
+chronological checks include missing metadata, invalid pitch/span/flow/order,
+crossings, unrelated material and intervening deposition. Alternating lane print
+direction passes. The previous full Windows CI for c991b2b3c passed; this
+increment's CI is tracked separately. The foundation patch is refreshed.
+
+This remains a declared virtual fresh-bead contact model. Dense infill enclosed
+by walls, general solid regions, shifted/crossed rasters, physical bead bonding
+and production firmware export remain open. Next is bounded dense-raster/wall
+integration, followed by solid-region roles, retaining software-first and Duet
+before Klipper validation.

@@ -13,7 +13,7 @@ namespace {
 void require(bool value,const char* message) {if(!value) throw std::invalid_argument(message);}
 bool close(double a,double b) {return std::abs(a-b)<=1e-6;}
 }
-kinexis::CouponLayers object_layers(const kinexis::CouponConfig& c,bool perimeters,bool alternate,bool taper,const std::string& stl_path,bool outline,bool joined,bool mixed) {
+kinexis::CouponLayers object_layers(const kinexis::CouponConfig& c,bool perimeters,bool alternate,bool taper,const std::string& stl_path,bool outline,bool joined,bool mixed,bool dense) {
     using namespace Slic3r;
     auto config=DynamicPrintConfig::full_print_config_with({
         {"layer_height",c.layer_height},{"first_layer_height",c.layer_height},
@@ -29,6 +29,7 @@ kinexis::CouponLayers object_layers(const kinexis::CouponConfig& c,bool perimete
     if(outline) config.set_deserialize_strict({{"fill_density","0%"},{"perimeter_generator","classic"},
         {"perimeter_extrusion_width",c.bead_width},{"external_perimeter_extrusion_width",c.bead_width}});
     if(joined) config.set_deserialize_strict({{"infill_anchor",1000.0},{"infill_anchor_max",1000.0}});
+    if(dense) config.set_deserialize_strict({{"fill_density","90%"},{"fill_angle",90.0},{"solid_infill_below_area",0.0}});
     if(mixed) config.set_deserialize_strict({{"perimeters",1},{"perimeter_generator","classic"},
         {"perimeter_extrusion_width",c.bead_width},{"external_perimeter_extrusion_width",c.bead_width},
         {"fill_density","10%"},{"fill_angle",90.0},{"infill_overlap","0%"},{"infill_anchor",0.0},{"infill_anchor_max",0.0}});
@@ -89,11 +90,11 @@ kinexis::CouponLayers object_layers(const kinexis::CouponConfig& c,bool perimete
                                   {unscale<double>(b.x()),unscale<double>(b.y())},
                                   path->mm3_per_mm()/(c.bead_width*c.layer_height),j>1,
                                   j+1==path->polyline.points.size() && path->polyline.points.front()==path->polyline.points.back(),
-                                  mixed && visiting_wall,mixed && !visiting_wall});
+                                  mixed && visiting_wall,mixed && !visiting_wall,dense});
             }
         };
         for(const auto* region:layer->regions()) {
-            require(close(region->region().config().fill_density.value,mixed?10:outline?0:20),"native source density differs from fixture");
+            require(close(region->region().config().fill_density.value,dense?90:mixed?10:outline?0:20),"native source density differs from fixture");
             require(region->thin_fills().empty(),"native thin paths are unsupported");
             if(mixed) {
                 visiting_wall=true; visit(region->perimeters()); visiting_wall=false; visit(region->fills());

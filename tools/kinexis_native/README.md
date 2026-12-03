@@ -187,7 +187,7 @@ linear world/actuator interpolation. This CSV is a review format, not firmware
 G-code or the legacy `kinexis-sim` input schema. The standalone raw coupon CSV
 command retains its existing separate behavior.
 
-Nineteen native cases now include independent checks of every exported row's
+Twenty-one native cases now include independent checks of every exported row's
 world geometry, actuator reconstruction, timing/speed limits, layer/flow data
 and integrated extrusion. Controls cover failed preflights/fit, output creation
 failure, existing-file preservation and two runs competing for one filename.
@@ -263,3 +263,30 @@ JSON adds `mixed_profile` and `permitted_wall_pairs`; `source_layers` rows appen
 (unique contiguous landing/deposition/departure identity). Both are zero for
 legacy independent tracks. Mixed centerline support uses the same 2e-6 mm native
 grid allowance as joined paths, without coordinate snapping.
+
+## Dense parallel raster
+
+`--object-dense`, or `--stl INPUT.stl --dense`, selects 90% aligned straight infill
+without walls, solid layers or anchors. `solid_infill_below_area` is explicitly
+zero so small coupons do not silently become solid infill. Use
+`../kinexis_sim/fixtures/dense-coupon.cfg`: its 8 by 4 mm domain keeps the complete
+24-layer raster within the diagnostic's point/cell/work budgets. The native and
+independently generated binary-box fixtures each produce 19 lines per layer,
+456 tracks and 32,867 samples. Every native coordinate, path and flow is retained.
+The original larger fixture may reject dense jobs on resource limits.
+
+The next lane must have the same axis, longitudinal span and flow as the previous
+completed lane on that layer. Lane positions must progress monotonically, with
+spacing between the native rounded-bead pitch and nominal bead width. Alternating
+printing direction is supported. Only that immediate neighbor can receive local
+contact permission; unrelated and older lanes retain collision checks. Fixed-pose
+vertical landing/departure and quarter-width deposition cells are still required.
+See [the material model](../kinexis_sim/MATERIAL_MODEL.md) for the exact bounds.
+
+CSV uses a positive `fill_id` with zero `wall_path_id` for these contiguous raster
+landing/printing/departure sequences. JSON adds `dense_raster_profile` and
+`permitted_adjacent_pairs`; `source_layers` rows append `adjacent` after the wall
+roles. Tests check native/imported CSV, independent volume integration, lane
+spacing and identities, invalid modifiers and freshly sliced substrate fit.
+This does not yet authorize walls around dense infill, general solid regions,
+crossed rasters, shifted layer layouts or physical bead bonding.

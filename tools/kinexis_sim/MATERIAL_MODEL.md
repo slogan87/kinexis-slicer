@@ -60,9 +60,9 @@ It cannot be reacquired by returning to a completed track. A new extrusion run
 does not inherit the old run's exemption. Stationary recovery still needs
 retraction debt; it cannot invent an unmodeled blob at a contact point.
 
-This does not authorize adjacent overlapping infill, resumed seams, wiping on
-material or arbitrary track welding. Marked orthogonal joints use the additional
-restricted policy below; other same-layer contacts still reject.
+Unmarked adjacent infill, resumed seams, wiping on material and arbitrary track
+welding reject. Marked joints, wall endpoints and dense parallel rasters use the
+additional restricted policies below; other same-layer contacts still reject.
 
 ## Bounded orthogonal corners and closing seams
 
@@ -134,6 +134,37 @@ uses one wall and 10% straight infill with zero anchors/configured overlap.
 This remains a virtual fresh-bead contact assumption; physical wall adhesion,
 pressure, heat and load-bearing support have not been established.
 
+### Adjacent parallel raster lanes
+
+A positive `fill_id` with zero wall reference marks an independent dense raster
+lane, including its contiguous vertical landing/printing/departure sequence.
+The complete straight run is discovered before landing, using the same phase,
+layer, normal, dose, cell-length and tool-size checks as wall-contact infill.
+The first lane receives no neighbor exception. Only completed lanes enter the
+same-layer raster registry; no future or prior-layer material is authorized.
+
+Each subsequent lane must immediately follow the previous completed material
+track. Its axis, flow and longitudinal span must match, with 2e-6 mm span allowance
+for native scaled-coordinate variation. The signed transverse offset must retain
+its direction across the raster and have magnitude in
+`[w-(1-pi/4)*h-2e-6, w+2e-6]`. This is the native rounded-rectangle nominal pitch
+through nominal width; smaller offsets, skipped lanes, changed spans/flows,
+crossings and lane-order reversals reject. Either printing direction is allowed.
+
+For every overlapping cell of the one permitted neighbor, project the current
+tip interval midpoint onto that neighbor's centerline, clamped to its endpoints.
+Both the entire tip XY box and old cell XY box must fit inside the existing
+R=2*w disk about this projection. Contact permission is local to each checked
+interval/cell pair, not a blanket exemption for a whole raster. Other cells still
+undergo ordinary chronological collision checks. Retraction never removes them.
+Permission cannot be reacquired or survive lateral travel/pose changes.
+
+`permitted_adjacent_pairs` counts this declared fresh-bead contact assumption.
+Controls reject absent metadata, too-small/large pitch, changed span/flow,
+perpendicular crossing and reversed lane order; alternating print direction
+passes. The native 90% raster is deliberately separate from wall, joint and solid
+profiles. Physical bonding, swelling, heat and load-bearing coverage remain open.
+
 ### Reporting and resource limits
 
 `kinexis-scene-check` runs this check before writing any substrate artifact.
@@ -175,7 +206,7 @@ exception or bypass the chronological check.
 
 The per-layer planner also requires every upper straight centerline to be
 contained in one collinear preceding-layer centerline (1e-8 mm numerical
-tolerance for independent paths, 2e-6 mm for joined paths to accommodate native
+tolerance for independent paths, 2e-6 mm for joined/contact paths to accommodate native
 one-micrometre scaled-coordinate variations). Coordinates are never snapped.
 This is a restricted virtual support criterion, not a physical
 bead-coverage or load proof. It rejects new lanes, extended endpoints and

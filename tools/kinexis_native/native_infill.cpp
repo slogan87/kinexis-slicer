@@ -12,8 +12,8 @@
 
 int main(int argc,char** argv) {
     try {
-        if(argc<4) throw std::invalid_argument("usage: kinexis-native-infill MACHINE COUPON SCENE [--object | --object-outline | --object-joined | --object-mixed | --stl INPUT.stl] [--outline | --joined-infill | --mixed] [--fit FIT_CONFIG PLANAR_GCODE] [--csv NEW_FILE]");
-        bool connected=false,fit_requested=false,object_mode=false,perimeters=false,alternate=false,taper=false,outline=false,joined=false,mixed=false;
+        if(argc<4) throw std::invalid_argument("usage: kinexis-native-infill MACHINE COUPON SCENE [--object | --object-outline | --object-joined | --object-mixed | --object-dense | --stl INPUT.stl] [--outline | --joined-infill | --mixed | --dense] [--fit FIT_CONFIG PLANAR_GCODE] [--csv NEW_FILE]");
+        bool connected=false,fit_requested=false,object_mode=false,perimeters=false,alternate=false,taper=false,outline=false,joined=false,mixed=false,dense=false;
         std::string fit_path,gcode_path,stl_path,csv_path;
         for(int i=4;i<argc;++i) {
             std::string flag=argv[i];
@@ -25,6 +25,8 @@ int main(int argc,char** argv) {
             else if(flag=="--object-outline" && !object_mode) object_mode=outline=true;
             else if(flag=="--object-joined" && !object_mode) object_mode=joined=true;
             else if(flag=="--object-mixed" && !object_mode) object_mode=mixed=true;
+            else if(flag=="--object-dense" && !object_mode) object_mode=dense=true;
+            else if(flag=="--dense" && !dense) dense=true;
             else if(flag=="--mixed" && !mixed) mixed=true;
             else if(flag=="--outline" && !outline) outline=true;
             else if(flag=="--joined-infill" && !joined) joined=true;
@@ -40,6 +42,8 @@ int main(int argc,char** argv) {
             } else throw std::invalid_argument("unknown, repeated or incomplete native option");
         }
         if(connected && object_mode) throw std::invalid_argument("connected object mode is unsupported");
+        if(dense && (!object_mode || outline || joined || mixed || perimeters || alternate || taper))
+            throw std::invalid_argument("dense raster requires a separate unmodified object source");
         if((outline || joined || mixed) && !object_mode) throw std::invalid_argument("outline/joined/mixed profile requires an object source");
         if(mixed && (outline || joined)) throw std::invalid_argument("mixed profile cannot combine other path profiles");
         if(outline && joined) throw std::invalid_argument("mixed perimeter/infill contact is unsupported");
@@ -51,7 +55,7 @@ int main(int argc,char** argv) {
         using namespace Slic3r;
         std::vector<kinexis::CouponTrack> tracks;
         kinexis::CouponLayers layers;
-        if(object_mode) layers=object_layers(config,perimeters,alternate,taper,stl_path,outline,joined,mixed);
+        if(object_mode) layers=object_layers(config,perimeters,alternate,taper,stl_path,outline,joined,mixed,dense);
         else {
             Polygon polygon;
             for(const auto& p:std::vector<Vec2d>{{config.x_min,config.y_min},{config.x_max,config.y_min},
@@ -106,7 +110,7 @@ int main(int argc,char** argv) {
             for(size_t i=0;i<layers[k].size();++i) {
                 if(i) std::cout<<','; const auto& t=layers[k][i];
                 std::cout<<'['<<t.start[0]<<','<<t.start[1]<<','<<t.end[0]<<','<<t.end[1]<<','<<t.volume_scale
-                         <<','<<t.join_previous<<','<<t.close_loop<<','<<t.wall<<','<<t.wall_contact<<']';
+                         <<','<<t.join_previous<<','<<t.close_loop<<','<<t.wall<<','<<t.wall_contact<<','<<t.adjacent<<']';
             }
             std::cout<<']';
         }
@@ -140,6 +144,8 @@ int main(int argc,char** argv) {
             <<",\"outline_profile\":"<<(outline?"true":"false")
             <<",\"joined_infill_profile\":"<<(joined || connected?"true":"false")
             <<",\"mixed_profile\":"<<(mixed?"true":"false")
+            <<",\"dense_raster_profile\":"<<(dense?"true":"false")
+            <<",\"permitted_adjacent_pairs\":"<<checked.material.permitted_adjacent_pairs
             <<",\"permitted_corner_pairs\":"<<checked.material.permitted_corner_pairs
             <<",\"permitted_seam_pairs\":"<<checked.material.permitted_seam_pairs
             <<",\"permitted_wall_pairs\":"<<checked.material.permitted_wall_pairs

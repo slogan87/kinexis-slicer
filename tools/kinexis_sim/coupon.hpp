@@ -34,6 +34,7 @@ struct CouponTrack {
     bool join_previous=false,close_loop=false;
     // A completed rectangular wall, or an independent infill leg contacting it.
     bool wall=false,wall_contact=false;
+    bool adjacent=false;
 };
 using CouponLayers=std::vector<std::vector<CouponTrack>>;
 double coupon_fraction(const CouponConfig& config,int layer);

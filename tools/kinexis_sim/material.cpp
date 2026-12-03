@@ -72,9 +72,13 @@ MaterialResult check_material(const CouponConfig& c,const CouponResult& motion,d
     struct Fill {
         int wall=0,layer=0; size_t begin=0,end=0; Vec3 start{},finish{};
         bool validated=false; Contact first,last;
+        size_t track=0,neighbor=0;
+        double scale=1,offset=0;
+        int along=0;
     };
     std::map<int,Wall> walls;
     std::map<int,Fill> fills;
+    std::map<int,int> last_raster;
     std::set<int> used_fill_markers;
     int previous_marker=0,current_layer=0;
     bool wall_role=false;
@@ -85,10 +89,11 @@ MaterialResult check_material(const CouponConfig& c,const CouponResult& motion,d
     for(size_t i=1;i<motion.frames.size();++i) {
         const auto& a=motion.frames[i-1].source; const auto& b=motion.frames[i].source;
         if(b.kind!="extrusion" || b.fill_id<=0) continue;
-        need(b.path_id==0 && b.leg_id==0 && !b.closing_leg && b.wall_path_id>0,
+        need(b.path_id==0 && b.leg_id==0 && !b.closing_leg && b.wall_path_id>=0,
              "wall contact requires an independent straight infill run");
         if(a.kind!="extrusion") {
             Fill fill; fill.wall=b.wall_path_id; fill.layer=b.layer; fill.begin=fill.end=i;
+            fill.scale=b.volume_scale;
             fill.start=a.tip; fill.finish=b.tip;
             need(fills.emplace(b.fill_id,fill).second,"infill identity was reused");
         } else {
@@ -143,6 +148,10 @@ MaterialResult check_material(const CouponConfig& c,const CouponResult& motion,d
         double fraction=coupon_fraction(c,layer_id);
         double gap_max=deposit?std::max(coupon_spacing(c,layer_id,a.tip[0],a.tip[1]),
                                       coupon_spacing(c,layer_id,b.tip[0],b.tip[1])):0;
+        if(in_track && !deposit && a.fill_id>0 && a.wall_path_id==0) {
+            auto& completed=fills.at(a.fill_id); completed.track=track;
+            last_raster[a.layer]=a.fill_id;
+        }
         need(b.fill_id>=0 && b.wall_path_id>=0,where+"negative wall-contact metadata");
         if(b.fill_id!=previous_marker && b.fill_id>0)
             need(used_fill_markers.insert(b.fill_id).second,where+"wall endpoint contact cannot be reacquired");
@@ -152,37 +161,56 @@ MaterialResult check_material(const CouponConfig& c,const CouponResult& motion,d
             auto found=fills.find(b.fill_id); need(found!=fills.end(),where+"unknown infill contact identity");
             active_fill=&found->second;
             auto wall=walls.find(b.wall_path_id);
-            need(b.wall_path_id==active_fill->wall && b.layer==active_fill->layer && wall!=walls.end() &&
-                 wall->second.layer==active_fill->layer,where+"infill contact needs a completed same-layer wall");
+            need(b.wall_path_id==active_fill->wall && b.layer==active_fill->layer &&
+                 (active_fill->wall==0 || (wall!=walls.end() && wall->second.layer==active_fill->layer)),
+                 where+"infill contact needs a completed same-layer wall");
             auto& fill=*active_fill;
             if(!fill.validated) {
                 double fx=fill.finish[0]-fill.start[0],fy=fill.finish[1]-fill.start[1],fl=std::hypot(fx,fy);
                 need(std::isfinite(fl) && fl>=4*c.bead_width && (close(fx,0) || close(fy,0)),where+"invalid wall-contact infill geometry");
-                double xmin=wall->second.legs.front().start[0],xmax=xmin,ymin=wall->second.legs.front().start[1],ymax=ymin;
-                for(const auto& leg:wall->second.legs) {
-                    xmin=std::min(xmin,leg.start[0]); xmax=std::max(xmax,leg.start[0]);
-                    ymin=std::min(ymin,leg.start[1]); ymax=std::max(ymax,leg.start[1]);
-                }
-                auto endpoint=[&](const Vec3& p) {
-                    need(p[0]>xmin && p[0]<xmax && p[1]>ymin && p[1]<ymax,where+"infill endpoint lies outside wall");
-                    Contact contact; int matches=0;
-                    for(const auto& leg:wall->second.legs) {
-                        double wx=leg.end[0]-leg.start[0],wy=leg.end[1]-leg.start[1],wl=std::hypot(wx,wy);
-                        if(std::abs(fx*wx+fy*wy)>epsilon*fl*wl) continue;
-                        double along=((p[0]-leg.start[0])*wx+(p[1]-leg.start[1])*wy)/wl;
-                        double away=std::abs((p[0]-leg.start[0])*wy-(p[1]-leg.start[1])*wx)/wl;
-                        if(along<joint_radius || along>wl-joint_radius || wall_endpoint_min<=0 ||
-                           away<wall_endpoint_min-epsilon || away>c.bead_width+epsilon) continue;
-                        ++matches; contact.track=leg.track;
-                        contact.point={leg.start[0]+along*wx/wl,leg.start[1]+along*wy/wl,0};
+                fill.along=close(fy,0)?0:1;
+                if(fill.wall==0) {
+                    const int along=fill.along,normal=1-along;
+                    auto previous=last_raster.find(fill.layer);
+                    if(previous!=last_raster.end()) {
+                        const auto& old=fills.at(previous->second);
+                        const double offset=fill.start[normal]-old.start[normal];
+                        need(old.track==last_track && old.along==along && close(fill.scale,old.scale) &&
+                             std::abs(std::min(fill.start[along],fill.finish[along])-std::min(old.start[along],old.finish[along]))<=2e-6 &&
+                             std::abs(std::max(fill.start[along],fill.finish[along])-std::max(old.start[along],old.finish[along]))<=2e-6 &&
+                             wall_endpoint_min>0 && std::abs(offset)>=2*wall_endpoint_min-2e-6 &&
+                             std::abs(offset)<=c.bead_width+2e-6 && (old.offset==0 || old.offset*offset>0),
+                             where+"invalid adjacent raster spacing, span, order or flow");
+                        fill.neighbor=old.track; fill.offset=offset;
+                        fill.first.point=old.start; fill.last.point=old.finish;
                     }
-                    need(matches==1,where+"infill endpoint has no unique perpendicular wall contact at "+
-                         std::to_string(p[0])+","+std::to_string(p[1])+" within "+std::to_string(xmin)+","+
-                         std::to_string(ymin)+" to "+std::to_string(xmax)+","+std::to_string(ymax));
-                    return contact;
-                };
-                fill.first=endpoint(fill.start); fill.last=endpoint(fill.finish);
-                need(fill.first.track!=fill.last.track,where+"infill endpoints must contact opposite wall legs");
+                } else {
+                    double xmin=wall->second.legs.front().start[0],xmax=xmin,ymin=wall->second.legs.front().start[1],ymax=ymin;
+                    for(const auto& leg:wall->second.legs) {
+                        xmin=std::min(xmin,leg.start[0]); xmax=std::max(xmax,leg.start[0]);
+                        ymin=std::min(ymin,leg.start[1]); ymax=std::max(ymax,leg.start[1]);
+                    }
+                    auto endpoint=[&](const Vec3& p) {
+                        need(p[0]>xmin && p[0]<xmax && p[1]>ymin && p[1]<ymax,where+"infill endpoint lies outside wall");
+                        Contact contact; int matches=0;
+                        for(const auto& leg:wall->second.legs) {
+                            double wx=leg.end[0]-leg.start[0],wy=leg.end[1]-leg.start[1],wl=std::hypot(wx,wy);
+                            if(std::abs(fx*wx+fy*wy)>epsilon*fl*wl) continue;
+                            double along=((p[0]-leg.start[0])*wx+(p[1]-leg.start[1])*wy)/wl;
+                            double away=std::abs((p[0]-leg.start[0])*wy-(p[1]-leg.start[1])*wx)/wl;
+                            if(along<joint_radius || along>wl-joint_radius || wall_endpoint_min<=0 ||
+                               away<wall_endpoint_min-epsilon || away>c.bead_width+epsilon) continue;
+                            ++matches; contact.track=leg.track;
+                            contact.point={leg.start[0]+along*wx/wl,leg.start[1]+along*wy/wl,0};
+                        }
+                        need(matches==1,where+"infill endpoint has no unique perpendicular wall contact at "+
+                             std::to_string(p[0])+","+std::to_string(p[1])+" within "+std::to_string(xmin)+","+
+                             std::to_string(ymin)+" to "+std::to_string(xmax)+","+std::to_string(ymax));
+                        return contact;
+                    };
+                    fill.first=endpoint(fill.start); fill.last=endpoint(fill.finish);
+                    need(fill.first.track!=fill.last.track,where+"infill endpoints must contact opposite wall legs");
+                }
                 fill.validated=true;
             }
             const Sample& begin=motion.frames[fill.begin-1].source;
@@ -303,10 +331,20 @@ MaterialResult check_material(const CouponConfig& c,const CouponResult& motion,d
                near_joint(tip,origin) && near_joint(old.box,origin)) {
                 ++result.permitted_contact_pairs; ++result.permitted_seam_pairs; continue;
             }
-            if(active_fill && old.wall_path==active_fill->wall &&
+            if(active_fill && active_fill->wall>0 && old.wall_path==active_fill->wall &&
                ((old.track==active_fill->first.track && near_joint(tip,active_fill->first.point) && near_joint(old.box,active_fill->first.point)) ||
                 (old.track==active_fill->last.track && near_joint(tip,active_fill->last.point) && near_joint(old.box,active_fill->last.point)))) {
                 ++result.permitted_contact_pairs; ++result.permitted_wall_pairs; continue;
+            }
+            if(active_fill && active_fill->wall==0 && active_fill->neighbor==old.track) {
+                Vec3 projection=active_fill->first.point;
+                const int along=active_fill->along;
+                projection[along]=std::clamp((a.tip[along]+b.tip[along])/2,
+                    std::min(active_fill->first.point[along],active_fill->last.point[along]),
+                    std::max(active_fill->first.point[along],active_fill->last.point[along]));
+                if(near_joint(tip,projection) && near_joint(old.box,projection)) {
+                    ++result.permitted_contact_pairs; ++result.permitted_adjacent_pairs; continue;
+                }
             }
             throw std::invalid_argument(where+"tip clearance from prior material not established (track "+
                                         std::to_string(old.track)+", interval "+std::to_string(old.interval)+")");

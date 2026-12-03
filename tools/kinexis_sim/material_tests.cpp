@@ -28,6 +28,45 @@ int main() {
         check(stats.permitted_contact_pairs>0,"intended fresh contact not exercised");
         reject([&]{check_material(c,actual,0.2,0.02,1);},"work budget");
         auto transition=read_coupon(fixtures+"/transition-coupon.cfg");
+        std::vector<CouponTrack> raster;
+        for(double x:{-0.6,-0.2,0.2,0.6}) raster.push_back({{x,-1.5},{x,1.5},1,false,false,false,false,true});
+        auto raster_motion=make_coupon(machine,transition,raster);
+        auto raster_stats=check_material(transition,raster_motion,0.2,0.02,transition.material_work_budget);
+        check(raster_stats.tracks==96 && raster_stats.permitted_adjacent_pairs>0,"adjacent lane contact not exercised");
+        auto raster_bad=raster_motion;
+        for(auto& frame:raster_bad.frames) frame.source.fill_id=0;
+        reject([&]{check_material(transition,raster_bad,0.2,0.02,transition.material_work_budget);},"prior material");
+        for(double pitch:{0.2,0.5}) {
+            auto bad=raster;
+            for(size_t j=0;j<bad.size();++j) bad[j].start[0]=bad[j].end[0]=-0.6+j*pitch;
+            auto bad_motion=make_coupon(machine,transition,bad);
+            reject([&]{check_material(transition,bad_motion,0.2,0.02,transition.material_work_budget);},"adjacent raster spacing");
+        }
+        auto bad_raster=raster; bad_raster[1].end[1]=1.4;
+        auto bad_raster_motion=make_coupon(machine,transition,bad_raster);
+        reject([&]{check_material(transition,bad_raster_motion,0.2,0.02,transition.material_work_budget);},"adjacent raster spacing");
+        bad_raster=raster; bad_raster[2]=bad_raster[0];
+        bad_raster_motion=make_coupon(machine,transition,bad_raster);
+        reject([&]{check_material(transition,bad_raster_motion,0.2,0.02,transition.material_work_budget);},"adjacent raster spacing");
+        bad_raster=raster; bad_raster[1].start={-1.5,-0.2}; bad_raster[1].end={1.5,-0.2};
+        bad_raster_motion=make_coupon(machine,transition,bad_raster);
+        reject([&]{check_material(transition,bad_raster_motion,0.2,0.02,transition.material_work_budget);},"adjacent raster spacing");
+        raster_bad=raster_motion;
+        for(auto& frame:raster_bad.frames) if(frame.source.fill_id==2 && frame.source.kind=="extrusion") frame.source.volume_scale=0.8;
+        reject([&]{check_material(transition,raster_bad,0.2,0.02,transition.material_work_budget);},"adjacent raster spacing");
+        auto reversed_raster=raster;
+        std::swap(reversed_raster[1].start,reversed_raster[1].end);
+        auto reversed_motion=make_coupon(machine,transition,reversed_raster);
+        check(check_material(transition,reversed_motion,0.2,0.02,transition.material_work_budget).permitted_adjacent_pairs>0,
+              "alternating parallel lane direction rejected");
+        auto unrelated_raster=raster;
+        unrelated_raster.insert(unrelated_raster.begin(),CouponTrack{{0,0},{2,0}});
+        auto unrelated_motion=make_coupon(machine,transition,unrelated_raster);
+        reject([&]{check_material(transition,unrelated_motion,0.2,0.02,transition.material_work_budget);},"prior material");
+        unrelated_raster=raster;
+        unrelated_raster.insert(unrelated_raster.begin()+1,CouponTrack{{-3,-3},{-1,-3}});
+        unrelated_motion=make_coupon(machine,transition,unrelated_raster);
+        reject([&]{check_material(transition,unrelated_motion,0.2,0.02,transition.material_work_budget);},"adjacent raster spacing");
         std::vector<CouponTrack> rectangle={{{-8,-3},{8,-3},1,false,false},{{8,-3},{8,3},1,true,false},
                                              {{8,3},{-8,3},1,true,false},{{-8,3},{-8,-3},1,true,true}};
         auto perimeter=make_coupon(machine,transition,rectangle);

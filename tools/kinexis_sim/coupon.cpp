@@ -118,7 +118,7 @@ CouponResult make_coupon_layers(const Machine& machine,const CouponConfig& c,con
     // dropping paths, or exemption for a crossing at one isolated point.
     for(size_t k=1;k<layers.size();++k) for(size_t index=0;index<layers[k].size();++index) {
         const auto& track=layers[k][index];
-        bool joined=track.wall_contact || track.join_previous || (index+1<layers[k].size() && layers[k][index+1].join_previous);
+        bool joined=track.adjacent || track.wall_contact || track.join_previous || (index+1<layers[k].size() && layers[k][index+1].join_previous);
         // Native joined outlines can vary by one scaled-coordinate unit (1 um)
         // between layers. Keep this numerical allowance separate from motion error.
         double support_tolerance=joined?2e-6:1e-8;
@@ -163,6 +163,8 @@ CouponResult make_coupon_layers(const Machine& machine,const CouponConfig& c,con
         for(size_t j=start;j<end;++j) {
             const auto& t=tracks[j];
             need(t.wall==tracks[start].wall && !(t.wall && t.wall_contact),"inconsistent wall role");
+            if(t.adjacent) need(!has_wall && !t.wall_contact && !t.wall && end-start==1 && !t.close_loop,
+                               "adjacent raster requires independent legs without walls");
             if(t.wall_contact) need(has_wall && end-start==1 && !t.close_loop,"wall contact needs an independent infill leg after a wall");
             if(end-start>1) {
                 double dx=t.end[0]-t.start[0],dy=t.end[1]-t.start[1];
@@ -325,7 +327,7 @@ CouponResult make_coupon_layers(const Machine& machine,const CouponConfig& c,con
         } else ++leg_id;
         if(track.wall) wall_path=path_id;
         Sample contact{}; contact.layer=layer; contact.wall_path_id=wall_path;
-        contact.fill_id=track.wall_contact?++next_fill:0;
+        contact.fill_id=(track.wall_contact || track.adjacent)?++next_fill:0;
         planner_layer=layer;
         double x=track.start[0],y=track.start[1],end_x=track.end[0],end_y=track.end[1];
         if(!first && !track.join_previous) {

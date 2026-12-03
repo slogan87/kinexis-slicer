@@ -7,6 +7,7 @@ struct MaterialResult {
     size_t candidate_pairs=0, permitted_contact_pairs=0, work=0;
     size_t permitted_corner_pairs=0,permitted_seam_pairs=0;
     size_t permitted_wall_pairs=0;
+    size_t permitted_adjacent_pairs=0;
 };
 // Generated quadratic-coupon trajectories only. Bounded local-tangent beads,
 // chronological insertion, straight legs and bounded orthogonal joints/seams.

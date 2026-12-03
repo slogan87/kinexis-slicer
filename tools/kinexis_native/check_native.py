@@ -366,6 +366,61 @@ class NativeInfill(unittest.TestCase):
             self.assertNotEqual(result.returncode,0)
             self.assertEqual(result.stdout,'')
 
+    def test_dense_raster_and_import(self):
+        with tempfile.TemporaryDirectory() as folder:
+            vertices,faces=box()
+            source=Path(folder)/'small-box.stl'
+            source.write_bytes(binary_stl([(x*0.4,y*0.5,z) for x,y,z in vertices],faces))
+            for number,mode in enumerate((('--object-dense',),('--stl',str(source),'--dense'))):
+                with self.subTest(mode=mode):
+                    output=Path(folder)/('dense-'+str(number)+'.csv')
+                    result=self.run_case(FIXTURES/'dense-coupon.cfg',(*mode,'--csv',str(output)))
+                    self.assertEqual(result.returncode,0,result.stderr)
+                    report=json.loads(result.stdout)
+                    self.assertTrue(report['dense_raster_profile'])
+                    self.assertTrue(report['native_planar_flow_preserved'])
+                    self.assertGreater(report['permitted_adjacent_pairs'],0)
+                    self.assertEqual(report['permitted_wall_pairs'],0)
+                    self.assertEqual(report['material_tracks'],456)
+                    self.check_geometry_and_variable_dose(report)
+                    for layer in report['source_layers']:
+                        self.assertEqual(len(layer),19)
+                        for path in layer: self.assertTrue(path[9])
+                        for a,b in zip(layer,layer[1:]):
+                            self.assertAlmostEqual(a[0],a[2],places=9)
+                            self.assertAlmostEqual(b[0],b[2],places=9)
+                            self.assertGreater(abs(b[0]-a[0]),0.35707)
+                            self.assertLess(abs(b[0]-a[0]),0.400002)
+                    with output.open(newline='') as stream:
+                        rows=list(csv.DictReader(stream))
+                    self.assertEqual(len(rows),report['samples'])
+                    seen=set(); previous=0; counts={}
+                    for a,b in zip(rows,rows[1:]):
+                        identity=int(b['fill_id'])
+                        if identity:
+                            if identity!=previous:
+                                self.assertNotIn(identity,seen); seen.add(identity)
+                            self.assertEqual(int(b['wall_path_id']),0)
+                            self.assertEqual(int(b['path_id']),0)
+                            counts.setdefault(identity,[]).append(b['kind'])
+                            if b['kind']=='extrusion':
+                                self.assertLessEqual(math.hypot(float(b['x'])-float(a['x']),float(b['y'])-float(a['y'])),0.1+1e-9)
+                            else:
+                                for key in ('x','y','pitch','roll','lift'):
+                                    self.assertAlmostEqual(float(a[key]),float(b[key]),places=10)
+                        previous=identity
+                    self.assertEqual(len(seen),456)
+                    for kinds in counts.values():
+                        self.assertEqual(kinds[0],'lift'); self.assertEqual(kinds[-1],'lift')
+                        self.assertIn('extrusion',kinds)
+
+    def test_invalid_dense_modifiers(self):
+        for extra in (('--dense',),('--object-dense','--mixed'),('--object-dense','--outline'),
+                      ('--object-dense','--joined-infill'),('--object-taper','--dense')):
+            result=self.run_case(FIXTURES/'dense-coupon.cfg',extra)
+            self.assertNotEqual(result.returncode,0)
+            self.assertEqual(result.stdout,'')
+
     def test_imported_outline_and_joined_profiles(self):
         with tempfile.TemporaryDirectory() as folder:
             source=Path(folder)/'box.stl'; source.write_bytes(binary_stl(*box()))
