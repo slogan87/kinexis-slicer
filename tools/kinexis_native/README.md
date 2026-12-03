@@ -187,7 +187,7 @@ linear world/actuator interpolation. This CSV is a review format, not firmware
 G-code or the legacy `kinexis-sim` input schema. The standalone raw coupon CSV
 command retains its existing separate behavior.
 
-Seventeen native cases now include independent checks of every exported row's
+Nineteen native cases now include independent checks of every exported row's
 world geometry, actuator reconstruction, timing/speed limits, layer/flow data
 and integrated extrusion. Controls cover failed preflights/fit, output creation
 failure, existing-file preservation and two runs competing for one filename.
@@ -233,8 +233,33 @@ including legs of continuous paths. CSV appends `path_id`, `leg_id` and
 retain the legacy independent-track meaning. The closing marker applies to
 all intervals of a closing leg, not just its final sample.
 
-Mixed wall-and-infill contact is still unsupported: combining the two profiles
-rejects, and the original `--object-perimeters` mixed fixture remains a rejection
-control. Overlapping adjacent beads, general corner angles, corner pressure,
+Combining outline and joined-infill profiles rejects; the separate bounded mixed
+profile below is required. The original `--object-perimeters` fixture remains a
+rejection control. General overlapping beads, corner angles, corner pressure,
 acceleration/blending and physical seam behavior remain unvalidated. This is
 still diagnostic motion data with `printer_safe: false` and no firmware export.
+
+## Rectangular wall with straight infill
+
+`--object-mixed`, or `--stl INPUT.stl --mixed`, selects one classic rectangular
+wall followed by 10% aligned, independent straight infill. Widths are explicit,
+angle is 90 degrees, and anchors and configured infill overlap are zero. Native
+coordinates, order within wall/fill collections, and flow are preserved. This
+profile does not combine a wall with connected infill, multiple walls or solids.
+
+The wall must close before any infill contact is authorized. Each infill endpoint
+must meet a unique perpendicular wall leg, away from corners; its bounded tip
+and the contacted wall cell must both fit inside a two-bead-width disk. Only
+fixed-pose vertical landing, straight deposition and fixed-pose vertical departure
+retain this permission. Other walls, layers and infill still undergo collision
+checks. See [the contact model](../kinexis_sim/MATERIAL_MODEL.md).
+
+The native fixture has four wall legs and five infill lines per layer: 216 legs
+and 39,156 samples over 24 layers, passing scene/history and first-interface fit.
+Fresh-substrate integration checks native and imported-box variants through CSV.
+JSON adds `mixed_profile` and `permitted_wall_pairs`; `source_layers` rows append
+`wall` and `wall_contact` after the existing join/closure fields. CSV appends
+`wall_path_id` (self for a wall, target for contacting infill) and `fill_id`
+(unique contiguous landing/deposition/departure identity). Both are zero for
+legacy independent tracks. Mixed centerline support uses the same 2e-6 mm native
+grid allowance as joined paths, without coordinate snapping.

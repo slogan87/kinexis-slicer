@@ -58,10 +58,11 @@ with tempfile.TemporaryDirectory(prefix="kinexis-substrate-") as folder:
             imported_box.write_bytes(binary_stl(*box()))
             modes=([],["--object"],["--object-taper"],["--stl",str(imported)],
                    ["--object-outline"],["--object-joined"],["--stl",str(imported_box),"--outline"],
-                   ["--stl",str(imported_box),"--joined-infill"])
+                   ["--stl",str(imported_box),"--joined-infill"],["--object-mixed"],
+                   ["--stl",str(imported_box),"--mixed"])
             for mode_index,mode in enumerate(modes):
                 motion_csv=folder / ("checked-motion-"+str(mode_index)+".csv")
-                csv_flags=["--csv",str(motion_csv)] if mode and mode[0] in ("--stl","--object-outline","--object-joined") else []
+                csv_flags=["--csv",str(motion_csv)] if mode and mode[0] in ("--stl","--object-outline","--object-joined","--object-mixed") else []
                 result = subprocess.run([native, str(fixtures / "virtual-bed.machine"), str(fixtures / coupon),
                                          str(fixtures / "coupon.scene"), "--fit",
                                          str(fixtures / "substrate-fit.cfg"), str(source), *mode, *csv_flags],

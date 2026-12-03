@@ -316,10 +316,60 @@ class NativeInfill(unittest.TestCase):
         self.assertEqual(report['permitted_seam_pairs'],0)
         self.check_geometry_and_variable_dose(report)
 
+    def test_mixed_wall_and_infill_csv(self):
+        with tempfile.TemporaryDirectory() as folder:
+            output=Path(folder)/'mixed.csv'
+            result=self.run_case(FIXTURES/'transition-coupon.cfg',('--object-mixed','--csv',str(output)))
+            self.assertEqual(result.returncode,0,result.stderr)
+            report=json.loads(result.stdout)
+            self.assertTrue(report['mixed_profile'])
+            self.assertTrue(report['native_planar_flow_preserved'])
+            self.assertGreater(report['permitted_wall_pairs'],0)
+            self.assertEqual(report['material_tracks'],216)
+            self.check_geometry_and_variable_dose(report)
+            for layer in report['source_layers']:
+                self.assertEqual(len(layer),9)
+                self.assertTrue(all(path[7] and not path[8] for path in layer[:4]))
+                self.assertTrue(all(path[8] and not path[7] for path in layer[4:]))
+            with output.open(newline='') as stream:
+                rows=[{k:v if k=='kind' else float(v) for k,v in row.items()} for row in csv.DictReader(stream)]
+            completed={}; contacts={}; previous_id=0; seen=set()
+            for a,b in zip(rows,rows[1:]):
+                if a['kind']=='extrusion' and a['closing_leg'] and b['kind']!='extrusion':
+                    completed[a['path_id']]=a['layer']
+                fill=b['fill_id']
+                if fill:
+                    self.assertEqual(completed[b['wall_path_id']],b['layer'])
+                    if fill!=previous_id:
+                        self.assertNotIn(fill,seen); seen.add(fill)
+                    contacts.setdefault(fill,[]).append(b)
+                    self.assertIn(b['kind'],('lift','transition','extrusion','retract'))
+                    if b['kind']=='extrusion':
+                        self.assertEqual(b['path_id'],0)
+                        self.assertLessEqual(math.hypot(b['x']-a['x'],b['y']-a['y']),0.1+1e-9)
+                    else:
+                        self.assertAlmostEqual(a['x'],b['x'],places=10)
+                        self.assertAlmostEqual(a['y'],b['y'],places=10)
+                        for key in ('pitch','roll','lift'): self.assertAlmostEqual(a[key],b[key],places=10)
+                previous_id=fill
+            self.assertEqual(len(completed),24)
+            self.assertEqual(len(contacts),120)
+            for contact in contacts.values():
+                kinds=[row['kind'] for row in contact]
+                self.assertEqual(kinds[0],'lift')
+                self.assertIn('extrusion',kinds)
+                self.assertEqual(kinds[-1],'lift')
+
+    def test_invalid_mixed_modifiers(self):
+        for extra in (('--mixed',),('--object-mixed','--outline'),('--object-mixed','--joined-infill')):
+            result=self.run_case(FIXTURES/'transition-coupon.cfg',extra)
+            self.assertNotEqual(result.returncode,0)
+            self.assertEqual(result.stdout,'')
+
     def test_imported_outline_and_joined_profiles(self):
         with tempfile.TemporaryDirectory() as folder:
             source=Path(folder)/'box.stl'; source.write_bytes(binary_stl(*box()))
-            for profile in ('--outline','--joined-infill'):
+            for profile in ('--outline','--joined-infill','--mixed'):
                 with self.subTest(profile=profile):
                     result=self.run_case(FIXTURES/'transition-coupon.cfg',('--stl',str(source),profile))
                     self.assertEqual(result.returncode,0,result.stderr)

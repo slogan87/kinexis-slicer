@@ -34,6 +34,57 @@ int main() {
         auto perimeter_stats=check_material(transition,perimeter,0.2,0.02,transition.material_work_budget);
         check(perimeter_stats.tracks==96,"perimeter legs lost");
         check(perimeter_stats.permitted_corner_pairs>0 && perimeter_stats.permitted_seam_pairs>0,"joint contact gates not exercised");
+        auto mixed=rectangle;
+        for(auto& leg:mixed) leg.wall=true;
+        for(double x:{-4.0,0.0,4.0}) mixed.push_back({{x,-2.7},{x,2.7},1,false,false,false,true});
+        auto mixed_motion=make_coupon(machine,transition,mixed);
+        auto mixed_stats=check_material(transition,mixed_motion,0.2,0.02,transition.material_work_budget);
+        check(mixed_stats.tracks==168 && mixed_stats.permitted_wall_pairs>0,"bounded wall endpoint contact not exercised");
+        auto mixed_bad=mixed_motion;
+        for(auto& frame:mixed_bad.frames) if(frame.source.fill_id>0) {frame.source.fill_id=0; frame.source.wall_path_id=0;}
+        reject([&]{check_material(transition,mixed_bad,0.2,0.02,transition.material_work_budget);},"prior material");
+        mixed_bad=mixed_motion;
+        for(auto& frame:mixed_bad.frames) if(frame.source.fill_id==1) frame.source.wall_path_id=99999;
+        reject([&]{check_material(transition,mixed_bad,0.2,0.02,transition.material_work_budget);},"completed same-layer wall");
+        mixed_bad=mixed_motion;
+        for(auto& frame:mixed_bad.frames) if(frame.source.fill_id==1) frame.source.layer=2;
+        reject([&]{check_material(transition,mixed_bad,0.2,0.02,transition.material_work_budget);},"completed same-layer wall");
+        mixed_bad=mixed_motion;
+        for(auto& frame:mixed_bad.frames) if(frame.source.fill_id==1 && frame.source.kind=="lift") {frame.source.tip[0]+=0.01; break;}
+        reject([&]{check_material(transition,mixed_bad,0.2,0.02,transition.material_work_budget);},"invalid wall-contact landing");
+        mixed_bad=mixed_motion;
+        bool passed_second_fill=false;
+        for(auto& frame:mixed_bad.frames) {
+            passed_second_fill=passed_second_fill || frame.source.fill_id==2;
+            if(passed_second_fill && frame.source.fill_id==0) {
+                frame.source.fill_id=1; frame.source.wall_path_id=1; frame.source.layer=1; break;
+            }
+        }
+        reject([&]{check_material(transition,mixed_bad,0.2,0.02,transition.material_work_budget);},"cannot be reacquired");
+        mixed_bad=mixed_motion;
+        bool entered_fill=false;
+        for(auto& frame:mixed_bad.frames) if(frame.source.fill_id==1 && frame.source.kind=="extrusion") {
+            if(entered_fill) {frame.source.fill_id=0; frame.source.wall_path_id=0; break;}
+            entered_fill=true;
+        }
+        reject([&]{check_material(transition,mixed_bad,0.2,0.02,transition.material_work_budget);},"infill identity changed");
+        auto open_wall=mixed; open_wall[3].close_loop=false;
+        reject([&]{make_coupon(machine,transition,open_wall);},"one rectangular wall");
+        auto early_fill=mixed; early_fill[0].wall=false;
+        reject([&]{make_coupon(machine,transition,early_fill);},"inconsistent wall role");
+        auto crossed_mixed=mixed;
+        crossed_mixed.push_back({{-7.7,0},{7.7,0},1,false,false,false,true});
+        auto crossed_mixed_motion=make_coupon(machine,transition,crossed_mixed);
+        reject([&]{check_material(transition,crossed_mixed_motion,0.2,0.02,transition.material_work_budget);},"prior material");
+        for(double y:{-3.1,-2.95}) {
+            auto invalid_mixed=mixed; invalid_mixed[4].start[1]=y;
+            auto invalid_motion=make_coupon(machine,transition,invalid_mixed);
+            reject([&]{check_material(transition,invalid_motion,0.2,0.02,transition.material_work_budget);},
+                   y<-3?"outside wall":"unique perpendicular wall contact");
+        }
+        auto corner_fill=mixed; corner_fill[4].start[0]=corner_fill[4].end[0]=7.7;
+        auto corner_fill_motion=make_coupon(machine,transition,corner_fill);
+        reject([&]{check_material(transition,corner_fill_motion,0.2,0.02,transition.material_work_budget);},"unique perpendicular wall contact");
         auto bad_identity=perimeter;
         for(auto& frame:bad_identity.frames) if(frame.source.path_id==1 && frame.source.leg_id==2) {
             frame.source.leg_id=3; break;

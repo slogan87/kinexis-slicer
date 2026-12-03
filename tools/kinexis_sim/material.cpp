@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <set>
 #include <stdexcept>
 #include <utility>
 
@@ -9,7 +10,7 @@ namespace kinexis {
 namespace {
 constexpr double pi=3.14159265358979323846, epsilon=1e-9;
 struct Bounds {Vec3 minimum,maximum;};
-struct Cell {Bounds box; size_t track,interval;};
+struct Cell {Bounds box; size_t track,interval; int wall_path=0;};
 void need(bool ok,const std::string& why) {if(!ok) throw std::invalid_argument(why);}
 double square(double n) {return n*n;}
 double slope(double n) {return std::tan(n*pi/180);}
@@ -65,7 +66,42 @@ MaterialResult check_material(const CouponConfig& c,const CouponResult& motion,d
     double leg_length=0;
     Vec3 corner{},origin{},first_direction{};
     bool closing=false,closed_path=false;
+    struct WallLeg {Vec3 start,end; size_t track;};
+    struct Wall {int layer; std::vector<WallLeg> legs;};
+    struct Contact {Vec3 point; size_t track=0;};
+    struct Fill {
+        int wall=0,layer=0; size_t begin=0,end=0; Vec3 start{},finish{};
+        bool validated=false; Contact first,last;
+    };
+    std::map<int,Wall> walls;
+    std::map<int,Fill> fills;
+    std::set<int> used_fill_markers;
+    int previous_marker=0,current_layer=0;
+    bool wall_role=false;
+    Vec3 leg_start{};
+    std::vector<WallLeg> wall_legs;
+    // Discover complete straight runs before considering any landing contact.
+    // No future wall is authorized here; walls enter the registry only on closure.
+    for(size_t i=1;i<motion.frames.size();++i) {
+        const auto& a=motion.frames[i-1].source; const auto& b=motion.frames[i].source;
+        if(b.kind!="extrusion" || b.fill_id<=0) continue;
+        need(b.path_id==0 && b.leg_id==0 && !b.closing_leg && b.wall_path_id>0,
+             "wall contact requires an independent straight infill run");
+        if(a.kind!="extrusion") {
+            Fill fill; fill.wall=b.wall_path_id; fill.layer=b.layer; fill.begin=fill.end=i;
+            fill.start=a.tip; fill.finish=b.tip;
+            need(fills.emplace(b.fill_id,fill).second,"infill identity was reused");
+        } else {
+            need(a.fill_id==b.fill_id && a.wall_path_id==b.wall_path_id,"infill identity changed during deposition");
+            auto found=fills.find(b.fill_id); need(found!=fills.end(),"invalid infill start");
+            need(found->second.layer==b.layer,"infill layer changed during deposition");
+            found->second.end=i; found->second.finish=b.tip;
+        }
+    }
     const double joint_radius=2*c.bead_width;
+    // Half of the native rounded-rectangle bead spacing. This is slightly
+    // smaller than half the nominal width; the finite contact disk is unchanged.
+    const double wall_endpoint_min=(c.bead_width-(1-pi/4)*c.layer_height)/2;
     auto near_joint=[&](const Bounds& box,const Vec3& point) {
         double x=std::max(std::abs(box.minimum[0]-point[0]),std::abs(box.maximum[0]-point[0]));
         double y=std::max(std::abs(box.minimum[1]-point[1]),std::abs(box.maximum[1]-point[1]));
@@ -74,6 +110,7 @@ MaterialResult check_material(const CouponConfig& c,const CouponResult& motion,d
     auto finish_leg=[&](const Vec3& endpoint,bool final) {
         if(path_id==0) return;
         need(leg_length+epsilon>=4*c.bead_width,"joined material leg is too short");
+        if(wall_role) wall_legs.push_back({leg_start,endpoint,track});
         if(closing) {
             need(final && leg_id>=4 && close(endpoint[0],origin[0]) && close(endpoint[1],origin[1]) &&
                  std::abs(direction[0]*first_direction[0]+direction[1]*first_direction[1])<=epsilon,
@@ -81,6 +118,10 @@ MaterialResult check_material(const CouponConfig& c,const CouponResult& motion,d
             closed_path=true;
         }
         if(final) need(leg_id>=2,"joined material path has only one leg");
+        if(final && wall_role) {
+            need(closing && leg_id==4 && wall_legs.size()==4,"wall contact requires a completed rectangular wall");
+            need(walls.emplace(path_id,Wall{current_layer,wall_legs}).second,"wall identity was reused");
+        }
     };
     for(size_t i=0;i<motion.frames.size();++i) {
         spend(); ++result.intervals_checked;
@@ -102,6 +143,59 @@ MaterialResult check_material(const CouponConfig& c,const CouponResult& motion,d
         double fraction=coupon_fraction(c,layer_id);
         double gap_max=deposit?std::max(coupon_spacing(c,layer_id,a.tip[0],a.tip[1]),
                                       coupon_spacing(c,layer_id,b.tip[0],b.tip[1])):0;
+        need(b.fill_id>=0 && b.wall_path_id>=0,where+"negative wall-contact metadata");
+        if(b.fill_id!=previous_marker && b.fill_id>0)
+            need(used_fill_markers.insert(b.fill_id).second,where+"wall endpoint contact cannot be reacquired");
+        previous_marker=b.fill_id;
+        Fill* active_fill=nullptr;
+        if(b.fill_id>0) {
+            auto found=fills.find(b.fill_id); need(found!=fills.end(),where+"unknown infill contact identity");
+            active_fill=&found->second;
+            auto wall=walls.find(b.wall_path_id);
+            need(b.wall_path_id==active_fill->wall && b.layer==active_fill->layer && wall!=walls.end() &&
+                 wall->second.layer==active_fill->layer,where+"infill contact needs a completed same-layer wall");
+            auto& fill=*active_fill;
+            if(!fill.validated) {
+                double fx=fill.finish[0]-fill.start[0],fy=fill.finish[1]-fill.start[1],fl=std::hypot(fx,fy);
+                need(std::isfinite(fl) && fl>=4*c.bead_width && (close(fx,0) || close(fy,0)),where+"invalid wall-contact infill geometry");
+                double xmin=wall->second.legs.front().start[0],xmax=xmin,ymin=wall->second.legs.front().start[1],ymax=ymin;
+                for(const auto& leg:wall->second.legs) {
+                    xmin=std::min(xmin,leg.start[0]); xmax=std::max(xmax,leg.start[0]);
+                    ymin=std::min(ymin,leg.start[1]); ymax=std::max(ymax,leg.start[1]);
+                }
+                auto endpoint=[&](const Vec3& p) {
+                    need(p[0]>xmin && p[0]<xmax && p[1]>ymin && p[1]<ymax,where+"infill endpoint lies outside wall");
+                    Contact contact; int matches=0;
+                    for(const auto& leg:wall->second.legs) {
+                        double wx=leg.end[0]-leg.start[0],wy=leg.end[1]-leg.start[1],wl=std::hypot(wx,wy);
+                        if(std::abs(fx*wx+fy*wy)>epsilon*fl*wl) continue;
+                        double along=((p[0]-leg.start[0])*wx+(p[1]-leg.start[1])*wy)/wl;
+                        double away=std::abs((p[0]-leg.start[0])*wy-(p[1]-leg.start[1])*wx)/wl;
+                        if(along<joint_radius || along>wl-joint_radius || wall_endpoint_min<=0 ||
+                           away<wall_endpoint_min-epsilon || away>c.bead_width+epsilon) continue;
+                        ++matches; contact.track=leg.track;
+                        contact.point={leg.start[0]+along*wx/wl,leg.start[1]+along*wy/wl,0};
+                    }
+                    need(matches==1,where+"infill endpoint has no unique perpendicular wall contact at "+
+                         std::to_string(p[0])+","+std::to_string(p[1])+" within "+std::to_string(xmin)+","+
+                         std::to_string(ymin)+" to "+std::to_string(xmax)+","+std::to_string(ymax));
+                    return contact;
+                };
+                fill.first=endpoint(fill.start); fill.last=endpoint(fill.finish);
+                need(fill.first.track!=fill.last.track,where+"infill endpoints must contact opposite wall legs");
+                fill.validated=true;
+            }
+            const Sample& begin=motion.frames[fill.begin-1].source;
+            const Sample& end=motion.frames[fill.end].source;
+            if(i<fill.begin) {
+                need((b.kind=="lift" || b.kind=="transition") && close(a.tip[0],fill.start[0]) && close(b.tip[0],fill.start[0]) &&
+                     close(a.tip[1],fill.start[1]) && close(b.tip[1],fill.start[1]) && same_pose(a.pose,b.pose) && same_pose(b.pose,begin.pose) &&
+                     b.tip[2]<=a.tip[2]+epsilon && b.tip[2]>=fill.start[2]-epsilon,where+"invalid wall-contact landing");
+            } else if(i<=fill.end) need(deposit && (b.fill_id==a.fill_id || i==fill.begin),where+"interrupted infill contact run");
+            else need((b.kind=="retract" || b.kind=="lift") && close(a.tip[0],fill.finish[0]) && close(b.tip[0],fill.finish[0]) &&
+                      close(a.tip[1],fill.finish[1]) && close(b.tip[1],fill.finish[1]) && same_pose(a.pose,b.pose) && same_pose(b.pose,end.pose) &&
+                      b.tip[2]>=a.tip[2]-epsilon && a.tip[2]>=fill.finish[2]-epsilon,where+"invalid wall-contact departure");
+        } else need(b.wall_path_id==0 || (deposit && b.path_id==b.wall_path_id),where+"unbound wall-contact reference");
         if(deposit) {
             need(b.path_id>=0 && b.leg_id>=0 &&
                  (b.path_id>0 || (b.leg_id==0 && !b.closing_leg)),where+"invalid joined path metadata");
@@ -116,7 +210,7 @@ MaterialResult check_material(const CouponConfig& c,const CouponResult& motion,d
                      close(slope(s->pose.roll),-2*fraction*c.curvature_y*s->tip[1]) && close(s->pose.lift,c.bed_lift),
                      where+"deposition pose does not match the surface normal");
             }
-            if(b.path_id>0) {
+            if(b.path_id>0 || b.fill_id>0) {
                 double mx=std::max(std::abs(c.x_min),std::abs(c.x_max)),my=std::max(std::abs(c.y_min),std::abs(c.y_max));
                 double gs=std::hypot(2*c.curvature_x*mx,2*c.curvature_y*my);
                 double depth=coupon_spacing(c,c.transition_layers?2:1,mx,my);
@@ -131,10 +225,12 @@ MaterialResult check_material(const CouponConfig& c,const CouponResult& motion,d
                                     where+"invalid joined path start");
                 track=++result.tracks; direction={dx/length,dy/length,0}; track_layer=layer; track_scale=b.volume_scale;
                 path_id=b.path_id; leg_id=b.leg_id; max_path_id=std::max(max_path_id,path_id);
+                wall_role=b.path_id>0 && b.wall_path_id==b.path_id; current_layer=layer_id; wall_legs.clear(); leg_start=a.tip;
                 leg_length=0; previous_leg=0; first_leg=track; origin=a.tip; first_direction=direction;
                 closing=b.closing_leg; closed_path=false;
             } else {
-                need(close(layer,track_layer) && close(b.volume_scale,track_scale) && b.path_id==path_id,
+                need(close(layer,track_layer) && close(b.volume_scale,track_scale) && b.path_id==path_id &&
+                     a.fill_id==b.fill_id && a.wall_path_id==b.wall_path_id,
                      where+"track layer or source flow change is unsupported");
                 if(b.leg_id!=leg_id) {
                     finish_leg(a.tip,false);
@@ -143,6 +239,7 @@ MaterialResult check_material(const CouponConfig& c,const CouponResult& motion,d
                          where+"joined material requires consecutive right-angle legs");
                     previous_leg=track; corner=a.tip; track=++result.tracks;
                     direction={dx/length,dy/length,0}; leg_id=b.leg_id; closing=b.closing_leg; leg_length=0;
+                    leg_start=a.tip;
                     need(!closing || leg_id>=4,where+"premature closing seam");
                 }
                 need(b.closing_leg==closing && dx*direction[0]+dy*direction[1]>0 &&
@@ -206,6 +303,11 @@ MaterialResult check_material(const CouponConfig& c,const CouponResult& motion,d
                near_joint(tip,origin) && near_joint(old.box,origin)) {
                 ++result.permitted_contact_pairs; ++result.permitted_seam_pairs; continue;
             }
+            if(active_fill && old.wall_path==active_fill->wall &&
+               ((old.track==active_fill->first.track && near_joint(tip,active_fill->first.point) && near_joint(old.box,active_fill->first.point)) ||
+                (old.track==active_fill->last.track && near_joint(tip,active_fill->last.point) && near_joint(old.box,active_fill->last.point)))) {
+                ++result.permitted_contact_pairs; ++result.permitted_wall_pairs; continue;
+            }
             throw std::invalid_argument(where+"tip clearance from prior material not established (track "+
                                         std::to_string(old.track)+", interval "+std::to_string(old.interval)+")");
         }
@@ -223,7 +325,7 @@ MaterialResult check_material(const CouponConfig& c,const CouponResult& motion,d
             bead.maximum[2]=std::max(a.tip[2],b.tip[2])+c.bead_width*gs/2+error;
             finite(bead);
             need(history.size()<100000,"material history size exhausted");
-            size_t id=history.size(); history.push_back({bead,track,i}); seen.push_back(0);
+            size_t id=history.size(); history.push_back({bead,track,i,wall_role?path_id:0}); seen.push_back(0);
             bins(bead,[&](const auto& key) {grid[key].push_back(id);});
             ++result.deposited_cells;
             in_track=true; departure=true; last_track=track; last_tip=b.tip; last_pose=b.pose;

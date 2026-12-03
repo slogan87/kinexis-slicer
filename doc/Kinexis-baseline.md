@@ -309,3 +309,33 @@ Mixed wall/infill contact remains rejected, as do unsupported angles, variable
 flow loops and laterally shifting walls without established support. Corner
 pressure, thermal behavior, acceleration/blending and physical seam behavior
 remain unvalidated. There is still no production printer G-code export.
+
+## 2026-12-04: bounded mixed wall/infill contact
+
+Added `--object-mixed` and imported-STL `--mixed`: one closed classic rectangular
+wall followed by 10% independent straight aligned infill, with zero anchors and
+configured overlap. The native box has 216 legs and 39,156 samples over 24 layers.
+Every native path and relative flow is retained. Existing outline/connected-infill
+profiles stay separate; their combination and the original general mixed fixture
+remain rejection controls.
+
+Replay authorizes endpoint contact only against a completed same-layer wall's
+specific perpendicular leg. Both bounded tip and old cell must fit within a
+radius of two bead widths about the endpoint's wall projection. Corners are
+excluded; landing/departure are fixed-pose vertical moves, and identity cannot be
+reacquired. Other walls, layers and infill remain checked. Native rounded-bead
+spacing defines the minimum endpoint distance; source coordinates are unchanged.
+CSV adds wall/fill identities; JSON reports mixed roles and local-contact counts.
+
+All eleven core test groups pass locally, including ten fresh-substrate native/
+imported profiles. Nineteen native cases and 65 chronological material checks
+pass, including forged references, wrong layers, interrupted/reacquired contact,
+invalid landing, open walls, invalid endpoints and an infill crossing. The prior
+full Windows CI build for 6bd28684e passed; CI for this increment is tracked
+separately. Documentation and the foundation patch include this increment.
+
+General dense contact, multiple walls, solids, connected mixed infill, physical
+bead adhesion/support and printer firmware export remain open. The next software
+step is to extend checked material contact to adjacent beads/solid regions before
+attempting general model slicing. Duet validation remains after software; Klipper
+is last, matching the owner's machine plans.

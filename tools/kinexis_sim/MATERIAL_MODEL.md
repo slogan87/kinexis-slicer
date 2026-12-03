@@ -100,6 +100,42 @@ jerk remain unmodeled; continuous endpoint commands are not printer-ready code.
 
 ## Integration and limits
 
+### Completed rectangular wall and independent infill
+
+Explicit wall roles permit one closed, four-leg axis-aligned rectangular wall
+per layer, followed by independent straight infill. Replay records a wall only
+after closure. Each infill identity must reference that completed same-layer wall,
+with both endpoints strictly inside it and perpendicular to different wall legs.
+Endpoint projections must be at least R=2*w from either wall corner. Endpoint
+distance to the wall centerline lies in [(w-(1-pi/4)*h)/2, w], using the native
+rounded-rectangle spacing at nominal height h. With w=0.4 and h=0.2 the lower
+bound is about 0.17854 mm; the zero-overlap native fixture emits about 0.19639 mm.
+Nominal half-width alone would incorrectly reject these unchanged native paths.
+
+Only the exact referenced wall leg receives contact permission, and only when
+the entire current tip XY box and old bead-cell XY box fit within radius R about
+the endpoint's projection onto that leg. The same size gate as continuous joints
+applies; deposition cells are at most w/4 long. There is no interior wall or
+infill exemption. Crossings with previous infill reject.
+
+Replay discovers complete infill runs before evaluating landing contact, but
+does not pre-authorize future walls. Landing must be a fixed-pose vertical descent
+at the start XY, never below the starting surface; departure must be stationary
+retraction or fixed-pose vertical ascent at the ending XY. Printing remains one
+monotone straight run with the existing layer, dose and flow checks. Permission
+is a contiguous identity and cannot be reacquired after it is dropped. Unrelated
+travel and pose changes retain ordinary collision checks. Existing tool-body,
+substrate-fit and support checks remain mandatory.
+
+Controls reject missing/forged references, wrong layers, nonvertical landing,
+reacquired/interrupted identities, open walls, corner-adjacent or outside/deep
+endpoints, and crossings through earlier infill. The supported native profile
+uses one wall and 10% straight infill with zero anchors/configured overlap.
+This remains a virtual fresh-bead contact assumption; physical wall adhesion,
+pressure, heat and load-bearing support have not been established.
+
+### Reporting and resource limits
+
 `kinexis-scene-check` runs this check before writing any substrate artifact.
 A pass reports `tip_vs_prior_tracks_checked: true` plus track/cell/candidate
 and permitted-contact counts. These counts describe the bounded coupon model,

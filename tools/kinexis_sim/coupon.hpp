@@ -32,6 +32,8 @@ struct CouponTrack {
     double volume_scale=1;
     // Continue deposition from the preceding leg; optionally close this path.
     bool join_previous=false,close_loop=false;
+    // A completed rectangular wall, or an independent infill leg contacting it.
+    bool wall=false,wall_contact=false;
 };
 using CouponLayers=std::vector<std::vector<CouponTrack>>;
 double coupon_fraction(const CouponConfig& config,int layer);
