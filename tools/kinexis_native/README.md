@@ -187,7 +187,7 @@ linear world/actuator interpolation. This CSV is a review format, not firmware
 G-code or the legacy `kinexis-sim` input schema. The standalone raw coupon CSV
 command retains its existing separate behavior.
 
-Twenty-one native cases now include independent checks of every exported row's
+Twenty-three native cases now include independent checks of every exported row's
 world geometry, actuator reconstruction, timing/speed limits, layer/flow data
 and integrated extrusion. Controls cover failed preflights/fit, output creation
 failure, existing-file preservation and two runs competing for one filename.
@@ -283,10 +283,38 @@ contact permission; unrelated and older lanes retain collision checks. Fixed-pos
 vertical landing/departure and quarter-width deposition cells are still required.
 See [the material model](../kinexis_sim/MATERIAL_MODEL.md) for the exact bounds.
 
-CSV uses a positive `fill_id` with zero `wall_path_id` for these contiguous raster
+CSV uses `adjacent=1`, a positive `fill_id` and zero `wall_path_id` for these contiguous raster
 landing/printing/departure sequences. JSON adds `dense_raster_profile` and
 `permitted_adjacent_pairs`; `source_layers` rows append `adjacent` after the wall
 roles. Tests check native/imported CSV, independent volume integration, lane
 spacing and identities, invalid modifiers and freshly sliced substrate fit.
-This does not yet authorize walls around dense infill, general solid regions,
-crossed rasters, shifted layer layouts or physical bead bonding.
+The separate combined profile below authorizes bounded walls around this raster.
+General solid regions, crossed rasters, shifted layouts and physical bonding remain open.
+
+## Rectangular wall with dense infill
+
+`--object-dense-wall`, or `--stl INPUT.stl --dense-wall`, combines one closed
+classic rectangular wall with 90% independent aligned infill. Use
+`../kinexis_sim/fixtures/dense-wall-coupon.cfg`, an 8 by 4 mm, 24-layer coupon
+with an explicit 20-million-operation history budget. The earlier 10-million
+budget rejects this case; no history candidates are skipped. Native and imported
+box variants produce 504 tracks and 38,548 samples, preserving all source paths.
+
+Each infill lane has both a completed-wall reference and the explicit adjacent
+role. Adjacent contact still requires the same wall, axis, span, flow and monotone
+lane progression. Dense endpoint projections may approach wall corners to the
+native rounded-bead pitch, compared with the sparse profile's two-width clearance.
+Their perpendicular distance to the endpoint wall remains half-pitch through w.
+A parallel wall leg can receive local contact only at transverse spacing from
+native pitch through w, using the same entire-box, radius-2*w projection test
+as adjacent lanes. Opposite/unrelated walls, other lanes and earlier layers keep
+their ordinary checks. Existing tool-body and substrate checks still apply.
+
+The native fixture exercises adjacent-lane and wall-endpoint contact; its side
+walls clear without a side-contact exception. Independent synthetic cases exercise
+the parallel-side allowance and reject overly close side lanes. CSV appends
+`adjacent`, retained throughout landing/printing/departure; forged or inconsistent
+roles reject. JSON adds `dense_wall_profile` and `permitted_wall_side_pairs`
+(included in `permitted_wall_pairs`). Native/imported CSV and fresh-substrate
+checks cover this profile. Walls with connected infill, multiple walls, solid
+regions and physical adhesion/support remain outside this diagnostic.

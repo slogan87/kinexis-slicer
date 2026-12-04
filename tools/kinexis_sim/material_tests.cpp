@@ -34,7 +34,7 @@ int main() {
         auto raster_stats=check_material(transition,raster_motion,0.2,0.02,transition.material_work_budget);
         check(raster_stats.tracks==96 && raster_stats.permitted_adjacent_pairs>0,"adjacent lane contact not exercised");
         auto raster_bad=raster_motion;
-        for(auto& frame:raster_bad.frames) frame.source.fill_id=0;
+        for(auto& frame:raster_bad.frames) {frame.source.fill_id=0; frame.source.adjacent=false;}
         reject([&]{check_material(transition,raster_bad,0.2,0.02,transition.material_work_budget);},"prior material");
         for(double pitch:{0.2,0.5}) {
             auto bad=raster;
@@ -70,6 +70,31 @@ int main() {
         std::vector<CouponTrack> rectangle={{{-8,-3},{8,-3},1,false,false},{{8,-3},{8,3},1,true,false},
                                              {{8,3},{-8,3},1,true,false},{{-8,3},{-8,-3},1,true,true}};
         auto perimeter=make_coupon(machine,transition,rectangle);
+        std::vector<CouponTrack> dense_wall={{{-2,-1.5},{2,-1.5},1,false,false,true},
+            {{2,-1.5},{2,1.5},1,true,false,true},{{2,1.5},{-2,1.5},1,true,false,true},
+            {{-2,1.5},{-2,-1.5},1,true,true,true}};
+        for(int j=0;j<9;++j) dense_wall.push_back({{-1.6+0.4*j,-1.2},{-1.6+0.4*j,1.2},1,false,false,false,true,true});
+        auto dense_wall_motion=make_coupon(machine,transition,dense_wall);
+        auto dense_wall_stats=check_material(transition,dense_wall_motion,0.2,0.02,transition.material_work_budget);
+        check(dense_wall_stats.tracks==312 && dense_wall_stats.permitted_adjacent_pairs>0 &&
+              dense_wall_stats.permitted_wall_side_pairs>0,"combined dense/wall contact not exercised");
+        auto dense_wall_bad=dense_wall_motion;
+        for(auto& frame:dense_wall_bad.frames) frame.source.adjacent=false;
+        reject([&]{check_material(transition,dense_wall_bad,0.2,0.02,transition.material_work_budget);},"unique perpendicular wall contact");
+        dense_wall_bad=dense_wall_motion;
+        for(auto& frame:dense_wall_bad.frames) if(frame.source.fill_id==1) frame.source.wall_path_id=99999;
+        reject([&]{check_material(transition,dense_wall_bad,0.2,0.02,transition.material_work_budget);},"completed same-layer wall");
+        auto too_close=dense_wall; too_close[4].start[0]=too_close[4].end[0]=-1.9;
+        auto too_close_motion=make_coupon(machine,transition,too_close);
+        reject([&]{check_material(transition,too_close_motion,0.2,0.02,transition.material_work_budget);},"unique perpendicular wall contact");
+        too_close=dense_wall; too_close[4].start[0]=too_close[4].end[0]=-1.75;
+        too_close_motion=make_coupon(machine,transition,too_close);
+        reject([&]{check_material(transition,too_close_motion,0.2,0.02,transition.material_work_budget);},"unique perpendicular wall contact");
+        dense_wall_bad=dense_wall_motion;
+        for(auto& frame:dense_wall_bad.frames) if(frame.source.kind=="extrusion" && frame.source.wall_path_id==frame.source.path_id && frame.source.path_id>0) {
+            frame.source.adjacent=true; break;
+        }
+        reject([&]{check_material(transition,dense_wall_bad,0.2,0.02,transition.material_work_budget);},"unbound adjacent contact marker");
         auto perimeter_stats=check_material(transition,perimeter,0.2,0.02,transition.material_work_budget);
         check(perimeter_stats.tracks==96,"perimeter legs lost");
         check(perimeter_stats.permitted_corner_pairs>0 && perimeter_stats.permitted_seam_pairs>0,"joint contact gates not exercised");

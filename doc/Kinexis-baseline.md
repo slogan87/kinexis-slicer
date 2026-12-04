@@ -369,3 +369,34 @@ by walls, general solid regions, shifted/crossed rasters, physical bead bonding
 and production firmware export remain open. Next is bounded dense-raster/wall
 integration, followed by solid-region roles, retaining software-first and Duet
 before Klipper validation.
+
+## 2026-12-04: dense raster inside a rectangular wall
+
+Added `--object-dense-wall` and imported-STL `--dense-wall`, combining one closed
+classic rectangular wall with 90% independent aligned infill. Every native path,
+coordinate and flow is retained. The 8 by 4 mm, 24-layer native/imported boxes
+produce 504 tracks and 38,548 samples. A dedicated fixture explicitly permits
+20 million material work operations; the prior 10-million limit rejects this
+case. Point/cell/index limits are unchanged and no candidates are skipped.
+
+Dense contact is now an explicit sample/CSV role, consistent across vertical
+landing, straight printing and vertical departure. Adjacent lanes must reference
+the same completed wall, with matching axis/span/flow and monotone native-pitch
+spacing. Dense endpoint projections may approach corners to one native bead
+pitch; sparse endpoints retain two bead widths. Parallel wall contact is local
+to the exact leg at pitch-through-width spacing, with both bounded boxes inside
+the existing two-width projection disk. Other material and layers remain checked.
+
+All eleven core groups and twenty-three native cases pass locally, including
+fourteen fresh-substrate native/imported profiles through checked CSV export.
+Eighty-two material checks cover combined contact, missing/forged roles, unknown
+walls and overly close side lanes in addition to prior chronology controls.
+Synthetic cases exercise parallel-wall contact; the native fixture clears its
+side walls without that exception and exercises endpoint/adjacent contact.
+The previous full Windows CI for 931835fb6 passed. CI for this increment is
+tracked separately; the foundation patch and diagnostic preview are refreshed.
+
+General solid regions, multiple walls, connected dense infill, arbitrary meshes,
+physical bead bonding/support and production firmware export remain open. The
+next software increment is explicit solid-region roles within bounded raster
+geometry. Hardware order remains Duet after software, then Klipper last.

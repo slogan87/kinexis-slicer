@@ -163,8 +163,8 @@ CouponResult make_coupon_layers(const Machine& machine,const CouponConfig& c,con
         for(size_t j=start;j<end;++j) {
             const auto& t=tracks[j];
             need(t.wall==tracks[start].wall && !(t.wall && t.wall_contact),"inconsistent wall role");
-            if(t.adjacent) need(!has_wall && !t.wall_contact && !t.wall && end-start==1 && !t.close_loop,
-                               "adjacent raster requires independent legs without walls");
+            if(t.adjacent) need(!t.wall && (t.wall_contact?has_wall:!has_wall) && end-start==1 && !t.close_loop,
+                               "adjacent raster requires independent legs with consistent wall roles");
             if(t.wall_contact) need(has_wall && end-start==1 && !t.close_loop,"wall contact needs an independent infill leg after a wall");
             if(end-start>1) {
                 double dx=t.end[0]-t.start[0],dy=t.end[1]-t.start[1];
@@ -309,6 +309,7 @@ CouponResult make_coupon_layers(const Machine& machine,const CouponConfig& c,con
         Sample sample{0,kind,tip,e,pose,planner_layer};
         if(contact && contact->fill_id>0) {
             sample.layer=contact->layer; sample.wall_path_id=contact->wall_path_id; sample.fill_id=contact->fill_id;
+            sample.adjacent=contact->adjacent;
         }
         move(sample,false,clear,planner_layer);
     };
@@ -328,6 +329,7 @@ CouponResult make_coupon_layers(const Machine& machine,const CouponConfig& c,con
         if(track.wall) wall_path=path_id;
         Sample contact{}; contact.layer=layer; contact.wall_path_id=wall_path;
         contact.fill_id=(track.wall_contact || track.adjacent)?++next_fill:0;
+        contact.adjacent=track.adjacent;
         planner_layer=layer;
         double x=track.start[0],y=track.start[1],end_x=track.end[0],end_y=track.end[1];
         if(!first && !track.join_previous) {
@@ -344,7 +346,7 @@ CouponResult make_coupon_layers(const Machine& machine,const CouponConfig& c,con
             if(!first) waypoint(tip,orientation(layer,x,y),"transition",out.samples.back().extrusion+c.retract,false,&contact);
         }
         move({0,"extrusion",{end_x,end_y,coupon_surface(c,layer,end_x,end_y)},0,orientation(layer,end_x,end_y),layer,track.volume_scale,
-              path_id,leg_id,track.close_loop,track.wall?path_id:track.wall_contact?wall_path:0,contact.fill_id},true,false,layer);
+              path_id,leg_id,track.close_loop,track.wall?path_id:track.wall_contact?wall_path:0,contact.fill_id,track.adjacent},true,false,layer);
         first=false;
     }
     auto last=out.samples.back();

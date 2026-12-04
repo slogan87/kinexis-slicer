@@ -62,11 +62,13 @@ with tempfile.TemporaryDirectory(prefix="kinexis-substrate-") as folder:
             modes=([],["--object"],["--object-taper"],["--stl",str(imported)],
                    ["--object-outline"],["--object-joined"],["--stl",str(imported_box),"--outline"],
                    ["--stl",str(imported_box),"--joined-infill"],["--object-mixed"],
-                   ["--stl",str(imported_box),"--mixed"],["--object-dense"],["--stl",str(dense_box),"--dense"])
+                   ["--stl",str(imported_box),"--mixed"],["--object-dense"],["--stl",str(dense_box),"--dense"],
+                   ["--object-dense-wall"],["--stl",str(dense_box),"--dense-wall"])
             for mode_index,mode in enumerate(modes):
                 motion_csv=folder / ("checked-motion-"+str(mode_index)+".csv")
-                csv_flags=["--csv",str(motion_csv)] if mode and mode[0] in ("--stl","--object-outline","--object-joined","--object-mixed","--object-dense") else []
-                native_coupon="dense-coupon.cfg" if "--object-dense" in mode or "--dense" in mode else coupon
+                csv_flags=["--csv",str(motion_csv)] if mode and mode[0] in ("--stl","--object-outline","--object-joined","--object-mixed","--object-dense","--object-dense-wall") else []
+                native_coupon=("dense-wall-coupon.cfg" if any(flag in mode for flag in ("--object-dense-wall","--dense-wall")) else
+                               "dense-coupon.cfg" if any(flag in mode for flag in ("--object-dense","--dense")) else coupon)
                 result = subprocess.run([native, str(fixtures / "virtual-bed.machine"), str(fixtures / native_coupon),
                                          str(fixtures / "coupon.scene"), "--fit",
                                          str(fixtures / "substrate-fit.cfg"), str(source), *mode, *csv_flags],

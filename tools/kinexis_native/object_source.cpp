@@ -32,7 +32,7 @@ kinexis::CouponLayers object_layers(const kinexis::CouponConfig& c,bool perimete
     if(dense) config.set_deserialize_strict({{"fill_density","90%"},{"fill_angle",90.0},{"solid_infill_below_area",0.0}});
     if(mixed) config.set_deserialize_strict({{"perimeters",1},{"perimeter_generator","classic"},
         {"perimeter_extrusion_width",c.bead_width},{"external_perimeter_extrusion_width",c.bead_width},
-        {"fill_density","10%"},{"fill_angle",90.0},{"infill_overlap","0%"},{"infill_anchor",0.0},{"infill_anchor_max",0.0}});
+        {"fill_density",dense?"90%":"10%"},{"fill_angle",90.0},{"infill_overlap","0%"},{"infill_anchor",0.0},{"infill_anchor_max",0.0}});
     Model model;
     auto mesh=make_cube(c.x_max-c.x_min,c.y_max-c.y_min,c.layers*c.layer_height);
     mesh.translate(float(c.x_min),float(c.y_min),0);
@@ -90,7 +90,7 @@ kinexis::CouponLayers object_layers(const kinexis::CouponConfig& c,bool perimete
                                   {unscale<double>(b.x()),unscale<double>(b.y())},
                                   path->mm3_per_mm()/(c.bead_width*c.layer_height),j>1,
                                   j+1==path->polyline.points.size() && path->polyline.points.front()==path->polyline.points.back(),
-                                  mixed && visiting_wall,mixed && !visiting_wall,dense});
+                                  mixed && visiting_wall,mixed && !visiting_wall,dense && !visiting_wall});
             }
         };
         for(const auto* region:layer->regions()) {

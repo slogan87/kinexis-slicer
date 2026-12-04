@@ -421,6 +421,64 @@ class NativeInfill(unittest.TestCase):
             self.assertNotEqual(result.returncode,0)
             self.assertEqual(result.stdout,'')
 
+    def test_dense_wall_and_import(self):
+        with tempfile.TemporaryDirectory() as folder:
+            vertices,faces=box()
+            source=Path(folder)/'small-box.stl'
+            source.write_bytes(binary_stl([(x*0.4,y*0.5,z) for x,y,z in vertices],faces))
+            for number,mode in enumerate((('--object-dense-wall',),('--stl',str(source),'--dense-wall'))):
+                with self.subTest(mode=mode):
+                    output=Path(folder)/('dense-wall-'+str(number)+'.csv')
+                    result=self.run_case(FIXTURES/'dense-wall-coupon.cfg',(*mode,'--csv',str(output)))
+                    self.assertEqual(result.returncode,0,result.stderr)
+                    report=json.loads(result.stdout)
+                    self.assertTrue(report['dense_wall_profile'])
+                    self.assertTrue(report['native_planar_flow_preserved'])
+                    for key in ('permitted_adjacent_pairs','permitted_wall_pairs','permitted_seam_pairs'):
+                        self.assertGreater(report[key],0)
+                    self.check_geometry_and_variable_dose(report)
+                    expected_fills=0
+                    for layer in report['source_layers']:
+                        self.assertTrue(all(path[7] and not path[8] and not path[9] for path in layer[:4]))
+                        self.assertTrue(all(not path[7] and path[8] and path[9] for path in layer[4:]))
+                        expected_fills+=len(layer)-4
+                    with output.open(newline='') as stream:
+                        rows=[{k:v if k=='kind' else float(v) for k,v in row.items()} for row in csv.DictReader(stream)]
+                    self.assertEqual(len(rows),report['samples'])
+                    completed={}; seen=set(); previous=0
+                    for a,b in zip(rows,rows[1:]):
+                        if a['kind']=='extrusion' and a['closing_leg'] and b['kind']!='extrusion':
+                            completed[a['path_id']]=a['layer']
+                        identity=b['fill_id']
+                        if identity:
+                            self.assertEqual(b['adjacent'],1)
+                            self.assertEqual(completed[b['wall_path_id']],b['layer'])
+                            self.assertEqual(b['path_id'],0)
+                            if identity!=previous:
+                                self.assertNotIn(identity,seen); seen.add(identity)
+                            if b['kind']=='extrusion':
+                                self.assertLessEqual(math.hypot(b['x']-a['x'],b['y']-a['y']),0.1+1e-9)
+                            else:
+                                for key in ('x','y','pitch','roll','lift'): self.assertAlmostEqual(a[key],b[key],places=10)
+                        else: self.assertEqual(b['adjacent'],0)
+                        previous=identity
+                    self.assertEqual(len(completed),24)
+                    self.assertEqual(len(seen),expected_fills)
+            config=Path(folder)/'no-work.cfg'
+            config.write_text((FIXTURES/'dense-wall-coupon.cfg').read_text().replace('material_work_budget 20000000','material_work_budget 1'))
+            output=Path(folder)/'rejected.csv'
+            result=self.run_case(config,('--object-dense-wall','--csv',str(output)))
+            self.assertNotEqual(result.returncode,0)
+            self.assertEqual(result.stdout,'')
+            self.assertFalse(output.exists())
+
+    def test_invalid_dense_wall_modifiers(self):
+        for extra in (('--dense-wall',),('--object-dense-wall','--mixed'),('--object-dense-wall','--dense'),
+                      ('--object-dense-wall','--outline'),('--object-dense-wall','--joined-infill')):
+            result=self.run_case(FIXTURES/'dense-coupon.cfg',extra)
+            self.assertNotEqual(result.returncode,0)
+            self.assertEqual(result.stdout,'')
+
     def test_imported_outline_and_joined_profiles(self):
         with tempfile.TemporaryDirectory() as folder:
             source=Path(folder)/'box.stl'; source.write_bytes(binary_stl(*box()))

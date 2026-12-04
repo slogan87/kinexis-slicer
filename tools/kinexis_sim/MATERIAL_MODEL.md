@@ -106,7 +106,7 @@ Explicit wall roles permit one closed, four-leg axis-aligned rectangular wall
 per layer, followed by independent straight infill. Replay records a wall only
 after closure. Each infill identity must reference that completed same-layer wall,
 with both endpoints strictly inside it and perpendicular to different wall legs.
-Endpoint projections must be at least R=2*w from either wall corner. Endpoint
+Sparse endpoint projections must be at least R=2*w from either wall corner. Endpoint
 distance to the wall centerline lies in [(w-(1-pi/4)*h)/2, w], using the native
 rounded-rectangle spacing at nominal height h. With w=0.4 and h=0.2 the lower
 bound is about 0.17854 mm; the zero-overlap native fixture emits about 0.19639 mm.
@@ -136,7 +136,7 @@ pressure, heat and load-bearing support have not been established.
 
 ### Adjacent parallel raster lanes
 
-A positive `fill_id` with zero wall reference marks an independent dense raster
+A positive `fill_id`, `adjacent=true` and zero wall reference mark an independent dense raster
 lane, including its contiguous vertical landing/printing/departure sequence.
 The complete straight run is discovered before landing, using the same phase,
 layer, normal, dose, cell-length and tool-size checks as wall-contact infill.
@@ -162,8 +162,36 @@ Permission cannot be reacquired or survive lateral travel/pose changes.
 `permitted_adjacent_pairs` counts this declared fresh-bead contact assumption.
 Controls reject absent metadata, too-small/large pitch, changed span/flow,
 perpendicular crossing and reversed lane order; alternating print direction
-passes. The native 90% raster is deliberately separate from wall, joint and solid
-profiles. Physical bonding, swelling, heat and load-bearing coverage remain open.
+passes. The standalone 90% profile remains separate from joint and solid profiles.
+Physical bonding, swelling, heat and load-bearing coverage remain open.
+
+### Dense raster inside a completed rectangular wall
+
+A dense lane may also have a positive completed same-layer wall reference. Its
+neighbor must reference the same wall, and all prior raster constraints apply.
+Wall legs themselves cannot carry an adjacent role. Role markers must agree
+through landing, deposition and departure, with no reacquisition after a gap.
+
+Endpoint contacts retain the unique perpendicular-leg and inside-wall tests.
+For explicitly dense lanes, the minimum corner projection clearance is the
+native nominal pitch `p=w-(1-pi/4)*h`, rather than R=2*w. This permits nearer
+corner joins while keeping a full pitch from the parallel wall centerline.
+Perpendicular endpoint distance remains in [p/2,w]. Sparse profiles retain R.
+The entire tip/cell XY boxes must still fit in the R disk about each endpoint
+projection; this does not exempt either full wall or full corner.
+
+For parallel wall legs, transverse separation must lie in [p-2e-6,w+2e-6].
+The tip midpoint is projected onto that exact leg, clamped to its endpoints;
+both bounded boxes must fit inside the same local R disk. Only cells carrying
+that wall identity and leg track can use this allowance. This uses the same
+declared virtual fresh-bead assumption as adjacent raster lanes. Unrelated
+material and earlier layers retain ordinary checks. `permitted_wall_side_pairs`
+counts this subset of wall contacts. Synthetic controls exercise it; the native
+8 by 4 mm box clears its parallel side walls without using the exception.
+
+The combined native fixture explicitly allows twenty million work operations;
+ten million rejects it. Point/cell/index limits remain unchanged. This is not a
+general dense shell/solid solver or a measurement of real wall adhesion.
 
 ### Reporting and resource limits
 
