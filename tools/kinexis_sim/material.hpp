@@ -9,6 +9,7 @@ struct MaterialResult {
     size_t permitted_wall_pairs=0;
     size_t permitted_adjacent_pairs=0;
     size_t permitted_wall_side_pairs=0;
+    size_t solid_strip_support_checks=0;
 };
 // Generated quadratic-coupon trajectories only. Bounded local-tangent beads,
 // chronological insertion, straight legs and bounded orthogonal joints/seams.

@@ -430,3 +430,36 @@ This validates a single planar solid layer before attempting a solid stack.
 Multilayer or curved solid support, solid/sparse boundaries, solid walls and
 physical solid coverage/bonding remain open. Next is bounded multilayer solid
 layout/support; hardware remains software first, then Duet, with Klipper last.
+
+## 2026-12-08: two-layer solid strip support
+
+Added `--object-solid-stack` and imported-STL `--solid-stack` for exactly two
+planar solid layers. Both layers are external surfaces, so native Monotonic Lines
+produces unconnected bottom/top paths with no core fill-pattern changes or path
+filtering. The 8 by 4 by 0.4 mm plate has 23 bottom and 11 perpendicular top lines:
+34 tracks and 3,053 samples. Actual widths are about 0.390746 and 0.406556 mm;
+the dedicated fixture uses a conservative 0.42 mm collision-width envelope.
+
+Every upper solid centerline must be fully covered by a union of preceding
+native-width rectangular support strips, contracted on all four sides by twice
+the configured position tolerance plus 2e-6 mm. Segment/rectangle parameter
+intervals must cover [0,1], not just endpoints or isolated crossings. No end caps,
+nominal-width expansion or physical bead-patch guarantee are inferred. Replay
+repeats the check against completed preceding-layer solid lanes only. Gaps,
+overhangs, excess uncertainty, invalid coordinates, sparse/future support and
+dropped upper roles reject. Ordinary paths retain collinear support rules, and
+no earlier-layer collision exception is added.
+
+Native JSON reports the strip-support flag, contraction and replay check count
+(11 for this fixture). Source coordinates, roles, widths, layer order and native
+flow remain unchanged. Independent native/imported tests verify fixture interval
+coverage, CSV dose/timing, provenance and fresh substrate fit. All eleven core
+groups, twenty-nine native cases and 105 material checks pass locally; fresh
+substrate integration covers eighteen native/imported profiles. CI is tracked
+separately. Checked stack CSV/JSON and the foundation patch are refreshed.
+
+This establishes a bounded virtual two-layer centerline-support gate, not full
+upper-bead coverage, physical bonding or load support. Longer internal-solid
+stacks, connected patterns, solid/sparse boundaries, walls and curved solid
+layers remain open. Next is internal solid patterns and longer bounded stacks;
+hardware order remains software first, Duet next and Klipper last.

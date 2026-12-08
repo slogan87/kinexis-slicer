@@ -42,7 +42,7 @@ int main() {
         reject([&]{make_coupon(machine,solid_config,solid_bad);},"solid source requires");
         solid_bad=solid_tracks; solid_bad[0].solid_role=3;
         reject([&]{make_coupon(machine,solid_config,solid_bad);},"invalid solid source metadata");
-        auto unsupported_solid=solid_config; unsupported_solid.layers=2;
+        auto unsupported_solid=solid_config; unsupported_solid.layers=3;
         reject([&]{make_coupon(machine,unsupported_solid,solid_tracks);},"solid source requires");
         unsupported_solid=solid_config; unsupported_solid.curvature_x=0.005;
         reject([&]{make_coupon(machine,unsupported_solid,solid_tracks);},"solid source requires");
@@ -59,6 +59,49 @@ int main() {
         }
         reject([&]{check_material(solid_config,changed_solid,0.2,0.02,solid_config.material_work_budget);},"infill identity changed");
         reject([&]{check_material(solid_config,solid_motion,0.3,0.02,solid_config.material_work_budget);},"contact radius");
+        auto stack_config=solid_config; stack_config.layers=2;
+        CouponLayers stack(2);
+        for(int j=0;j<11;++j) stack[0].push_back({{-1.69+0.338*j,-1.2},{-1.69+0.338*j,1.2},solid_scale,
+                                                false,false,false,false,true,1,0.38});
+        for(int j=0;j<6;++j) stack[1].push_back({{-1.8,-0.845+0.338*j},{1.8,-0.845+0.338*j},solid_scale,
+                                               false,false,false,false,true,2,0.38});
+        check(solid_centerline_supported(stack_config,stack[1][0],stack[0]),"crossed solid strip union rejected");
+        auto overflow_upper=stack[1][0]; overflow_upper.start[0]=-1e308; overflow_upper.end[0]=1e308;
+        check(!solid_centerline_supported(stack_config,overflow_upper,stack[0]),"solid support coordinate overflow accepted");
+        auto stack_motion=make_coupon_layers(machine,stack_config,stack);
+        auto stack_stats=check_material(stack_config,stack_motion,0.2,0.02,stack_config.material_work_budget);
+        check(stack_stats.tracks==17 && stack_stats.solid_strip_support_checks==6,
+              "two-layer crossed solid replay rejected");
+        auto missing_strip=stack; missing_strip[0].erase(missing_strip[0].begin()+5);
+        reject([&]{make_coupon_layers(machine,stack_config,missing_strip);},"strip support");
+        auto high_error=stack_config; high_error.position_tolerance=0.015;
+        reject([&]{make_coupon_layers(machine,high_error,stack);},"strip support");
+        auto overhang=stack; overhang[1][0].end[0]=2;
+        reject([&]{make_coupon_layers(machine,stack_config,overhang);},"strip support");
+        auto sparse_support=stack;
+        for(auto& leg:sparse_support[0]) {leg.solid_role=0; leg.source_width=0;}
+        reject([&]{make_coupon_layers(machine,stack_config,sparse_support);},"strip support");
+        auto aligned_stack=stack; aligned_stack[1]=aligned_stack[0];
+        for(auto& leg:aligned_stack[1]) {leg.start[1]=-1.15; leg.end[1]=1.15; leg.solid_role=2;}
+        auto aligned_stack_motion=make_coupon_layers(machine,stack_config,aligned_stack);
+        check(check_material(stack_config,aligned_stack_motion,0.2,0.02,stack_config.material_work_budget).tracks==22,
+              "nested aligned solid support rejected");
+        auto unsupported_replay=stack_motion;
+        for(auto& frame:unsupported_replay.frames) if(frame.source.layer==2) frame.source.tip[0]+=0.15;
+        reject([&]{check_material(stack_config,unsupported_replay,0.2,0.02,stack_config.material_work_budget);},"solid replay lacks completed");
+        auto dropped_roles=stack;
+        for(auto& leg:dropped_roles[1]) {leg.solid_role=0; leg.source_width=0;}
+        reject([&]{make_coupon_layers(machine,stack_config,dropped_roles);},"explicit solid upper roles");
+        auto dropped_replay=stack_motion;
+        for(auto& frame:dropped_replay.frames) if(frame.source.layer==2) {frame.source.solid_role=0; frame.source.source_width=0;}
+        reject([&]{check_material(stack_config,dropped_replay,0.2,0.02,stack_config.material_work_budget);},"cannot drop upper role metadata");
+        unsupported_replay=stack_motion;
+        for(auto& frame:unsupported_replay.frames) if(frame.source.layer==1) frame.source.layer=2;
+        reject([&]{check_material(stack_config,unsupported_replay,0.2,0.02,stack_config.material_work_budget);},"solid replay lacks completed");
+        auto grid_stack=stack; grid_stack[1][0].end[1]+=1e-6;
+        auto grid_motion=make_coupon_layers(machine,stack_config,grid_stack);
+        check(check_material(stack_config,grid_motion,0.2,0.02,stack_config.material_work_budget).tracks==17,
+              "native solid grid-angle allowance rejected");
         std::vector<CouponTrack> raster;
         for(double x:{-0.6,-0.2,0.2,0.6}) raster.push_back({{x,-1.5},{x,1.5},1,false,false,false,false,true});
         auto raster_motion=make_coupon(machine,transition,raster);

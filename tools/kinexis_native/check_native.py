@@ -588,6 +588,96 @@ class NativeInfill(unittest.TestCase):
             self.assertNotEqual(result.returncode,0)
             self.assertEqual(result.stdout,'')
 
+    def test_native_two_layer_solid_support_and_csv(self):
+        f32=lambda value: struct.unpack('<f',struct.pack('<f',value))[0]
+        h=f32(0.2)
+        with tempfile.TemporaryDirectory() as folder:
+            points,faces=box()
+            source=Path(folder)/'two-layer plate.stl'
+            original=binary_stl([(x*0.4,y*0.5,z/12) for x,y,z in points],faces)
+            source.write_bytes(original)
+            for number,mode in enumerate((('--object-solid-stack',),('--stl',str(source),'--solid-stack'))):
+                with self.subTest(mode=mode):
+                    output=Path(folder)/('solid-stack-'+str(number)+'.csv')
+                    result=self.run_case(FIXTURES/'solid-stack-coupon.cfg',(*mode,'--csv',str(output)))
+                    self.assertEqual(result.returncode,0,result.stderr)
+                    report=json.loads(result.stdout)
+                    self.assertTrue(report['solid_stack_profile'])
+                    self.assertTrue(report['solid_strip_centerline_support_checked'])
+                    self.assertFalse(report['physical_bead_support_validated'])
+                    self.assertFalse(report['printer_safe'])
+                    self.assertEqual(report['layers'],2)
+                    self.assertEqual(report['material_tracks'],34)
+                    self.assertEqual(report['solid_strip_support_checks'],11)
+                    self.assertAlmostEqual(report['solid_support_contraction_mm'],0.020002)
+                    lower,upper=report['source_layers']
+                    self.assertEqual(len(lower),23); self.assertEqual(len(upper),11)
+                    self.assertTrue(all(path[10]==1 for path in lower))
+                    self.assertTrue(all(path[10]==2 for path in upper))
+                    # Independent fixture-specific proof: bottom vertical strips
+                    # cover one continuous X interval and a shared Y interval.
+                    e=0.020002
+                    strips=sorted((path[0]-path[11]/2+e,path[0]+path[11]/2-e) for path in lower)
+                    for a,b in zip(strips,strips[1:]): self.assertLessEqual(b[0],a[1])
+                    ymin=max(min(path[1],path[3])+e for path in lower)
+                    ymax=min(max(path[1],path[3])-e for path in lower)
+                    for path in lower: self.assertAlmostEqual(path[0],path[2],places=6)
+                    for path in upper:
+                        self.assertAlmostEqual(path[1],path[3],places=6)
+                        for x,y in ((path[0],path[1]),(path[2],path[3])):
+                            self.assertGreaterEqual(x,strips[0][0]); self.assertLessEqual(x,strips[-1][1])
+                            self.assertGreaterEqual(y,ymin); self.assertLessEqual(y,ymax)
+                    with output.open(newline='') as stream:
+                        rows=[{k:v if k=='kind' else float(v) for k,v in row.items()} for row in csv.DictReader(stream)]
+                    self.assertEqual(len(rows),report['samples'])
+                    total=0; layers=set(); width_by_layer={}; saw_top=False
+                    for a,b in zip(rows,rows[1:]):
+                        dt=b['time']-a['time']; self.assertGreater(dt,0)
+                        for key,limit in [('world_x',100),('world_y',100),('world_z',30),('axis_U',10),('axis_V',10),('axis_W',10),('e',25)]:
+                            self.assertLessEqual(abs(b[key]-a[key])/dt,limit+1e-8)
+                        if b['fill_id'] and b['layer']==2: saw_top=True
+                        if saw_top and b['fill_id']: self.assertEqual(b['layer'],2)
+                        if b['kind']!='extrusion': continue
+                        k=int(b['layer']); layers.add(k); width_by_layer[k]=b['source_width']
+                        self.assertEqual(b['solid_role'],k)
+                        self.assertEqual(b['adjacent'],1)
+                        self.assertLessEqual(b['source_width'],0.42)
+                        self.assertAlmostEqual(b['z'],2+0.2*k)
+                        self.assertAlmostEqual(b['world_z'],b['z']+5)
+                        length=math.hypot(b['x']-a['x'],b['y']-a['y'])
+                        native_area=f32(b['source_width']*h-(1-math.pi/4)*h*h)
+                        dose=(b['e']-a['e'])*math.pi*1.75**2/4
+                        self.assertAlmostEqual(dose,native_area*length,delta=1e-8)
+                        self.assertLessEqual(length,0.42/4+1e-9)
+                        total+=dose
+                    self.assertEqual(layers,{1,2})
+                    self.assertGreater(width_by_layer[2],0.4)
+                    self.assertAlmostEqual(report['volume_mm3'],total,delta=1e-7)
+            self.assertEqual(source.read_bytes(),original)
+
+    def test_solid_stack_rejects_unsupported_support_and_schedule(self):
+        original=(FIXTURES/'solid-stack-coupon.cfg').read_text()
+        for old,new,message in [('layers 2','layers 3','exactly two'),
+                                ('layers 2','layers 1','exactly two'),
+                                ('surface 0 0','surface 0.005 0','exactly two'),
+                                ('position_tolerance 0.01','position_tolerance 0.015','strip support'),
+                                ('bead_width 0.42','bead_width 0.4','width/height')]:
+            with self.subTest(new=new),tempfile.TemporaryDirectory() as folder:
+                config=Path(folder)/'solid-stack.cfg'; config.write_text(original.replace(old,new))
+                output=Path(folder)/'rejected.csv'
+                result=self.run_case(config,('--object-solid-stack','--csv',str(output)))
+                self.assertNotEqual(result.returncode,0)
+                self.assertIn(message,result.stderr)
+                self.assertEqual(result.stdout,''); self.assertFalse(output.exists())
+
+    def test_invalid_solid_stack_modifiers(self):
+        for extra in (('--solid-stack',),('--object-solid-stack','--solid'),('--object-solid-stack','--dense'),
+                      ('--object-solid-stack','--dense-wall'),('--object-solid-stack','--outline'),
+                      ('--object-solid-stack','--joined-infill')):
+            result=self.run_case(FIXTURES/'solid-stack-coupon.cfg',extra)
+            self.assertNotEqual(result.returncode,0)
+            self.assertEqual(result.stdout,'')
+
     def test_first_interface_failure_rejects(self):
         with tempfile.TemporaryDirectory() as folder:
             fit=Path(folder)/'fit.cfg'

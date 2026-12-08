@@ -39,6 +39,9 @@ struct CouponTrack {
     double source_width=0;
 };
 using CouponLayers=std::vector<std::vector<CouponTrack>>;
+// Full centerline coverage by contracted native-width planar strips; no end caps.
+bool solid_centerline_supported(const CouponConfig& config,const CouponTrack& upper,
+                                const std::vector<CouponTrack>& lower);
 double coupon_fraction(const CouponConfig& config,int layer);
 double coupon_surface(const CouponConfig& config,int layer,double x,double y);
 double coupon_spacing(const CouponConfig& config,int layer,double x,double y);
@@ -48,7 +51,8 @@ CouponConfig read_coupon(const std::string& path);
 CouponResult make_coupon(const Machine& machine,const CouponConfig& config);
 CouponResult make_coupon(const Machine& machine,const CouponConfig& config,
                          const std::vector<CouponTrack>& tracks);
-// Each upper centerline must be contained in one collinear preceding-layer path.
+// Ordinary upper centerlines require one collinear preceding path; solid lanes
+// require full coverage by contracted preceding-layer native-width strips.
 // This is a virtual path-support gate, not physical bead coverage validation.
 CouponResult make_coupon_layers(const Machine& machine,const CouponConfig& config,
                                 const CouponLayers& layers);

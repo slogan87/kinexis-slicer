@@ -13,10 +13,12 @@ namespace {
 void require(bool value,const char* message) {if(!value) throw std::invalid_argument(message);}
 bool close(double a,double b) {return std::abs(a-b)<=1e-6;}
 }
-kinexis::CouponLayers object_layers(const kinexis::CouponConfig& c,bool perimeters,bool alternate,bool taper,const std::string& stl_path,bool outline,bool joined,bool mixed,bool dense,bool solid) {
+kinexis::CouponLayers object_layers(const kinexis::CouponConfig& c,bool perimeters,bool alternate,bool taper,const std::string& stl_path,bool outline,bool joined,bool mixed,bool dense,bool solid,bool solid_stack) {
     using namespace Slic3r;
-    if(solid) require(c.layers==1 && c.curvature_x==0 && c.curvature_y==0 && c.bead_width>=0.38,
-                      "solid profile requires one planar layer and width envelope >= 0.38 mm");
+    if(solid_stack) require(c.layers==2 && c.curvature_x==0 && c.curvature_y==0 && c.bead_width>=0.38,
+                           "solid-stack profile requires exactly two planar layers and width envelope >= 0.38 mm");
+    else if(solid) require(c.layers==1 && c.curvature_x==0 && c.curvature_y==0 && c.bead_width>=0.38,
+                          "solid profile requires one planar layer and width envelope >= 0.38 mm");
     auto config=DynamicPrintConfig::full_print_config_with({
         {"layer_height",c.layer_height},{"first_layer_height",c.layer_height},
         {"extrusion_width",c.bead_width},{"infill_extrusion_width",c.bead_width},

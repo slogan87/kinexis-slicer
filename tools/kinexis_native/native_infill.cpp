@@ -12,8 +12,8 @@
 
 int main(int argc,char** argv) {
     try {
-        if(argc<4) throw std::invalid_argument("usage: kinexis-native-infill MACHINE COUPON SCENE [--object | --object-outline | --object-joined | --object-mixed | --object-dense | --object-dense-wall | --object-solid | --stl INPUT.stl] [--outline | --joined-infill | --mixed | --dense | --dense-wall | --solid] [--fit FIT_CONFIG PLANAR_GCODE] [--csv NEW_FILE]");
-        bool connected=false,fit_requested=false,object_mode=false,perimeters=false,alternate=false,taper=false,outline=false,joined=false,mixed=false,dense=false,dense_wall=false,solid=false;
+        if(argc<4) throw std::invalid_argument("usage: kinexis-native-infill MACHINE COUPON SCENE [--object | --object-outline | --object-joined | --object-mixed | --object-dense | --object-dense-wall | --object-solid | --object-solid-stack | --stl INPUT.stl] [--outline | --joined-infill | --mixed | --dense | --dense-wall | --solid | --solid-stack] [--fit FIT_CONFIG PLANAR_GCODE] [--csv NEW_FILE]");
+        bool connected=false,fit_requested=false,object_mode=false,perimeters=false,alternate=false,taper=false,outline=false,joined=false,mixed=false,dense=false,dense_wall=false,solid=false,solid_stack=false;
         std::string fit_path,gcode_path,stl_path,csv_path;
         for(int i=4;i<argc;++i) {
             std::string flag=argv[i];
@@ -28,6 +28,8 @@ int main(int argc,char** argv) {
             else if(flag=="--object-dense" && !object_mode) object_mode=dense=true;
             else if(flag=="--object-dense-wall" && !object_mode) object_mode=dense_wall=true;
             else if(flag=="--object-solid" && !object_mode) object_mode=solid=true;
+            else if(flag=="--object-solid-stack" && !object_mode) object_mode=solid_stack=true;
+            else if(flag=="--solid-stack" && !solid_stack) solid_stack=true;
             else if(flag=="--solid" && !solid) solid=true;
             else if(flag=="--dense-wall" && !dense_wall) dense_wall=true;
             else if(flag=="--dense" && !dense) dense=true;
@@ -46,6 +48,11 @@ int main(int argc,char** argv) {
             } else throw std::invalid_argument("unknown, repeated or incomplete native option");
         }
         if(connected && object_mode) throw std::invalid_argument("connected object mode is unsupported");
+        if(solid_stack) {
+            if(!object_mode || solid || dense || dense_wall || mixed || outline || joined || perimeters || alternate || taper)
+                throw std::invalid_argument("solid-stack requires a separate unmodified object source");
+            solid=true;
+        }
         if(solid && (!object_mode || dense || dense_wall || mixed || outline || joined || perimeters || alternate || taper))
             throw std::invalid_argument("solid profile requires a separate unmodified object source");
         if(dense_wall) {
@@ -66,7 +73,7 @@ int main(int argc,char** argv) {
         using namespace Slic3r;
         std::vector<kinexis::CouponTrack> tracks;
         kinexis::CouponLayers layers;
-        if(object_mode) layers=object_layers(config,perimeters,alternate,taper,stl_path,outline,joined,mixed,dense,solid);
+        if(object_mode) layers=object_layers(config,perimeters,alternate,taper,stl_path,outline,joined,mixed,dense,solid,solid_stack);
         else {
             Polygon polygon;
             for(const auto& p:std::vector<Vec2d>{{config.x_min,config.y_min},{config.x_max,config.y_min},
@@ -158,6 +165,10 @@ int main(int argc,char** argv) {
             <<",\"dense_raster_profile\":"<<(dense?"true":"false")
             <<",\"dense_wall_profile\":"<<(dense_wall?"true":"false")
             <<",\"solid_profile\":"<<(solid?"true":"false")
+            <<",\"solid_stack_profile\":"<<(solid_stack?"true":"false")
+            <<",\"solid_strip_centerline_support_checked\":"<<(solid_stack?"true":"false")
+            <<",\"solid_support_contraction_mm\":"<<(solid_stack?2*config.position_tolerance+2e-6:0)
+            <<",\"solid_strip_support_checks\":"<<checked.material.solid_strip_support_checks
             <<",\"permitted_wall_side_pairs\":"<<checked.material.permitted_wall_side_pairs
             <<",\"permitted_adjacent_pairs\":"<<checked.material.permitted_adjacent_pairs
             <<",\"permitted_corner_pairs\":"<<checked.material.permitted_corner_pairs

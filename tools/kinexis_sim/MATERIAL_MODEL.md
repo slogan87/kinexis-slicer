@@ -197,7 +197,7 @@ general dense shell/solid solver or a measurement of real wall adhesion.
 
 An explicitly marked solid lane has role 1 (solid infill) or 2 (top solid infill)
 and a finite native `source_width` in [h,w]. It must be an independent adjacent
-lane without a wall reference, on the only layer of a planar schedule. Generation
+lane without a wall reference, in a planar schedule of at most two layers. Generation
 and replay both enforce this restriction. Role and width must remain consistent
 through landing/printing/departure and continuous deposition. Zero role requires
 zero source width, preventing unbound width overrides.
@@ -215,10 +215,42 @@ actual native width must fit inside that envelope; oversized tool and width case
 reject. The local exact-neighbor contact disk is unchanged and no other lanes gain
 permission. An absent solid role falls back to the prior nominal-pitch rule.
 
-This validates bounded single-layer native solid paths and their dose. It does
-not prove physical solid coverage, interlayer load support, solid/sparse boundaries
-or a curved solid stack. The explicit native profile uses monotonic unconnected
+This validates bounded native solid paths and their dose. It does not prove
+physical solid coverage, interlayer load support, solid/sparse boundaries or a
+curved solid stack. The explicit native profiles use monotonic unconnected
 lines; no connectors are discarded to make a solid pattern pass.
+
+### Contracted planar strip support for two solid layers
+
+For a solid upper centerline, each eligible preceding solid lane contributes a
+declared rectangular support footprint: actual native width u by source segment
+length. This footprint is a virtual support assumption, not an inscribed physical
+bead/contact patch. Shrink all four sides by `d=2*position_tolerance+2e-6` mm to
+account for both trajectories and native-grid allowance. No end caps or nominal
+envelope width are added. For a slightly grid-slanted lower lane, intersect the
+transverse endpoint ranges so the retained rectangle lies inside every section
+of that virtual strip. Full-leg minor-axis drift is limited to 2e-6 mm.
+
+Clip the complete upper segment against each retained rectangle, giving closed
+parameter intervals in [0,1]. Sort and merge them; any gap rejects, allowing only
+1e-12 parameter rounding. Checking endpoints or isolated lower-lane crossings
+is insufficient. Invalid/overflowing coordinates, empty or overly contracted
+strips, sparse/unknown roles and more than 100 lower lanes cannot establish
+support. Generation checks every upper lane before making motion.
+
+Replay independently rebuilds the support set from completed solid deposition
+runs, with their validated role, actual width, flow and geometry. It checks each
+upper run once before permitting its landing. Future or merely planned material
+is not in this registry. Upper roles cannot be dropped after a solid layer.
+`solid_strip_support_checks` counts successful replay checks. No collision
+exception is added for lower layers; all existing history and tool checks apply.
+
+The native two-layer plate has 23 vertical lower strips and 11 horizontal upper
+lines. At d=0.020002 mm, contracted lower strips still overlap. Increasing the
+position tolerance to 0.015 mm opens gaps and rejects. Independent controls cover
+missing strips, overhangs, sparse support, excessive uncertainty, future support,
+dropped roles, coordinate overflow and native-grid slant. This establishes only
+virtual centerline support, not full upper-bead coverage or physical load support.
 
 ### Reporting and resource limits
 
@@ -259,11 +291,12 @@ zero-length paths reject. Material bounds can reject separated diagonal paths
 whose interval boxes overlap. Importing native paths does not grant a contact
 exception or bypass the chronological check.
 
-The per-layer planner also requires every upper straight centerline to be
+For ordinary paths the planner requires every upper straight centerline to be
 contained in one collinear preceding-layer centerline (1e-8 mm numerical
 tolerance for independent paths, 2e-6 mm for joined/contact paths to accommodate native
 one-micrometre scaled-coordinate variations). Coordinates are never snapped.
 This is a restricted virtual support criterion, not a physical
 bead-coverage or load proof. It rejects new lanes, extended endpoints and
-crossings; nested shrinking paths and removed lanes can pass. History remains
+crossings; nested shrinking paths and removed lanes can pass. Solid paths use
+the restricted contracted-strip rule above instead. History remains
 chronological and keeps all previously deposited cells when lanes disappear.

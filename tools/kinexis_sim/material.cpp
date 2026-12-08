@@ -84,6 +84,7 @@ MaterialResult check_material(const CouponConfig& c,const CouponResult& motion,d
     std::map<int,Wall> walls;
     std::map<int,Fill> fills;
     std::map<int,int> last_raster;
+    std::map<int,std::vector<CouponTrack>> completed_solid;
     std::set<int> used_fill_markers;
     int previous_marker=0,current_layer=0;
     bool wall_role=false;
@@ -159,14 +160,20 @@ MaterialResult check_material(const CouponConfig& c,const CouponResult& motion,d
         if(in_track && !deposit && a.fill_id>0 && a.adjacent) {
             auto& completed=fills.at(a.fill_id); completed.track=track;
             last_raster[a.layer]=a.fill_id;
+            if(completed.solid_role) {
+                need(completed_solid[a.layer].size()<100,where+"solid support lane budget exhausted");
+                completed_solid[a.layer].push_back({
+                {completed.start[0],completed.start[1]},{completed.finish[0],completed.finish[1]},completed.scale,
+                false,false,false,false,true,completed.solid_role,completed.width});
+            }
         }
         need(b.fill_id>=0 && b.wall_path_id>=0,where+"negative wall-contact metadata");
         need(!b.adjacent || b.fill_id>0,where+"unbound adjacent contact marker");
         need(b.solid_role>=0 && b.solid_role<=2 && std::isfinite(b.source_width),where+"invalid solid role or width");
         if(b.solid_role) {
-            need(c.layers==1 && c.curvature_x==0 && c.curvature_y==0 && b.layer==1 && b.adjacent &&
+            need(c.layers<=2 && c.curvature_x==0 && c.curvature_y==0 && b.layer>=1 && b.layer<=c.layers && b.adjacent &&
                  b.fill_id>0 && b.wall_path_id==0 && b.path_id==0 && b.source_width>=c.layer_height && b.source_width<=c.bead_width,
-                 where+"solid contact requires a bounded single planar layer");
+                 where+"solid contact requires at most two bounded planar layers");
         } else need(b.source_width==0,where+"unbound source width");
         if(b.fill_id!=previous_marker && b.fill_id>0)
             need(used_fill_markers.insert(b.fill_id).second,where+"wall endpoint contact cannot be reacquired");
@@ -182,9 +189,18 @@ MaterialResult check_material(const CouponConfig& c,const CouponResult& motion,d
                  where+"infill contact needs a completed same-layer wall");
             auto& fill=*active_fill;
             if(!fill.validated) {
+                if(fill.layer>1 && !completed_solid[fill.layer-1].empty())
+                    need(fill.solid_role>0,where+"solid stack cannot drop upper role metadata");
                 double fx=fill.finish[0]-fill.start[0],fy=fill.finish[1]-fill.start[1],fl=std::hypot(fx,fy);
-                need(std::isfinite(fl) && fl>=4*c.bead_width && (close(fx,0) || close(fy,0)),where+"invalid wall-contact infill geometry");
-                fill.along=close(fy,0)?0:1;
+                need(std::isfinite(fl) && fl>=4*c.bead_width && std::min(std::abs(fx),std::abs(fy))<=(fill.solid_role?2e-6:epsilon),where+"invalid wall-contact infill geometry");
+                fill.along=std::abs(fx)>=std::abs(fy)?0:1;
+                if(fill.solid_role && fill.layer>1) {
+                    CouponTrack upper{{fill.start[0],fill.start[1]},{fill.finish[0],fill.finish[1]},fill.scale,
+                                      false,false,false,false,true,fill.solid_role,fill.width};
+                    need(solid_centerline_supported(c,upper,completed_solid[fill.layer-1]),
+                         where+"solid replay lacks completed preceding-layer strip support");
+                    ++result.solid_strip_support_checks;
+                }
                 need(fill.wall>0 || fill.adjacent,where+"raster requires explicit adjacent contact role");
                 if(fill.adjacent) {
                     const int along=fill.along,normal=1-along;
@@ -276,7 +292,7 @@ MaterialResult check_material(const CouponConfig& c,const CouponResult& motion,d
                 need(std::isfinite(c.position_tolerance) && c.position_tolerance>0 && error<=c.position_tolerance &&
                      std::sqrt(2.0)*(c.bead_width/2+depth*gs+2*c.position_tolerance+radius+margin+c.bead_width/4)<=joint_radius,
                      where+"joined contact radius cannot cover configured tool/bounds");
-                need(length<=c.bead_width/4+epsilon && (std::abs(dx)<=epsilon || std::abs(dy)<=epsilon),
+                need(length<=c.bead_width/4+epsilon && (b.solid_role || std::abs(dx)<=epsilon || std::abs(dy)<=epsilon),
                      where+"joined material requires short axis-aligned cells");
             }
             if(!in_track) {

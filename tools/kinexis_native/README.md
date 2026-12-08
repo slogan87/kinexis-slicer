@@ -187,7 +187,7 @@ linear world/actuator interpolation. This CSV is a review format, not firmware
 G-code or the legacy `kinexis-sim` input schema. The standalone raw coupon CSV
 command retains its existing separate behavior.
 
-Twenty-six native cases now include independent checks of every exported row's
+Twenty-nine native cases now include independent checks of every exported row's
 world geometry, actuator reconstruction, timing/speed limits, layer/flow data
 and integrated extrusion. Controls cover failed preflights/fit, output creation
 failure, existing-file preservation and two runs competing for one filename.
@@ -349,5 +349,36 @@ Native and independently generated binary-plate cases pass CSV geometry, timing,
 flat dose integration, role/width provenance and freshly sliced substrate fit.
 Controls reject unsupported schedules, insufficient width envelopes, incompatible
 modifiers and inconsistent role/width/dose metadata. Solid-region transitions,
-walls around solid fill, connected solid patterns, multilayer support and physical
+walls around solid fill, connected solid patterns, longer/curved stacks and physical
 solid coverage/bonding remain open. Output remains diagnostic CSV, not firmware.
+
+## Two-layer solid plate
+
+`--object-solid-stack`, or `--stl INPUT.stl --solid-stack`, selects exactly two
+flat solid layers. Both are external surfaces, so the existing native Monotonic
+Lines configuration produces unconnected bottom and top paths without replacing
+native internal-solid patterns or removing connectors. Three or more layers,
+curvature and combinations with other path profiles reject.
+
+Use `../kinexis_sim/fixtures/solid-stack-coupon.cfg`: 8 by 4 by 0.4 mm, with a
+0.42 mm collision-width envelope. Native solid adjustment produces 23 bottom
+lines at about 0.390746 mm width and 11 perpendicular top lines at about
+0.406556 mm width: 34 tracks and 3,053 samples. All endpoints, roles, widths,
+order and native flow remain intact. A 0.4 mm envelope rejects the upper width.
+
+Upper solid centerlines must be completely covered by the union of preceding
+solid-lane support strips, contracted on every side by
+`2*position_tolerance + 2e-6` mm (0.020002 mm here). This is a declared planar
+support-footprint model, not a physical bead/contact-patch guarantee. It checks
+the complete segment, including crossings between lower lanes and both ends.
+Gaps, unsupported endpoints and excessive uncertainty reject. Replay repeats
+the check using only completed preceding-layer lanes; future geometry is not
+support. Ordinary paths retain their original collinear support rule.
+
+JSON adds `solid_stack_profile`, `solid_strip_centerline_support_checked`,
+`solid_support_contraction_mm` and `solid_strip_support_checks` (11 in this
+fixture). CSV retains the solid roles/widths and layer provenance. Native and
+imported plates pass independent fixture-specific interval coverage, per-row
+dose, speed and fresh-substrate checks. `physical_bead_support_validated` stays
+false. This does not prove support of an entire upper bead footprint or load,
+and does not authorize longer internal-solid stacks or curved solid layers.

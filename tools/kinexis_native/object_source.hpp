@@ -3,4 +3,4 @@
 
 // Restricted object source; return every layer's straight sparse fill in order.
 kinexis::CouponLayers object_layers(const kinexis::CouponConfig& config,
-                                    bool perimeters,bool alternate,bool taper,const std::string& stl_path="",bool outline=false,bool joined=false,bool mixed=false,bool dense=false,bool solid=false);
+                                    bool perimeters,bool alternate,bool taper,const std::string& stl_path="",bool outline=false,bool joined=false,bool mixed=false,bool dense=false,bool solid=false,bool solid_stack=false);
