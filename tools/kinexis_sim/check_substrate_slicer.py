@@ -59,15 +59,19 @@ with tempfile.TemporaryDirectory(prefix="kinexis-substrate-") as folder:
             points,faces=box()
             dense_box=folder / "dense-box.stl"
             dense_box.write_bytes(binary_stl([(x*0.4,y*0.5,z) for x,y,z in points],faces))
+            solid_plate=folder / "solid-plate.stl"
+            solid_plate.write_bytes(binary_stl([(x*0.4,y*0.5,z/24) for x,y,z in points],faces))
             modes=([],["--object"],["--object-taper"],["--stl",str(imported)],
                    ["--object-outline"],["--object-joined"],["--stl",str(imported_box),"--outline"],
                    ["--stl",str(imported_box),"--joined-infill"],["--object-mixed"],
                    ["--stl",str(imported_box),"--mixed"],["--object-dense"],["--stl",str(dense_box),"--dense"],
-                   ["--object-dense-wall"],["--stl",str(dense_box),"--dense-wall"])
+                   ["--object-dense-wall"],["--stl",str(dense_box),"--dense-wall"],
+                   ["--object-solid"],["--stl",str(solid_plate),"--solid"])
             for mode_index,mode in enumerate(modes):
                 motion_csv=folder / ("checked-motion-"+str(mode_index)+".csv")
-                csv_flags=["--csv",str(motion_csv)] if mode and mode[0] in ("--stl","--object-outline","--object-joined","--object-mixed","--object-dense","--object-dense-wall") else []
-                native_coupon=("dense-wall-coupon.cfg" if any(flag in mode for flag in ("--object-dense-wall","--dense-wall")) else
+                csv_flags=["--csv",str(motion_csv)] if mode and mode[0] in ("--stl","--object-outline","--object-joined","--object-mixed","--object-dense","--object-dense-wall","--object-solid") else []
+                native_coupon=("solid-coupon.cfg" if any(flag in mode for flag in ("--object-solid","--solid")) else
+                               "dense-wall-coupon.cfg" if any(flag in mode for flag in ("--object-dense-wall","--dense-wall")) else
                                "dense-coupon.cfg" if any(flag in mode for flag in ("--object-dense","--dense")) else coupon)
                 result = subprocess.run([native, str(fixtures / "virtual-bed.machine"), str(fixtures / native_coupon),
                                          str(fixtures / "coupon.scene"), "--fit",

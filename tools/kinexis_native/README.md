@@ -187,7 +187,7 @@ linear world/actuator interpolation. This CSV is a review format, not firmware
 G-code or the legacy `kinexis-sim` input schema. The standalone raw coupon CSV
 command retains its existing separate behavior.
 
-Twenty-three native cases now include independent checks of every exported row's
+Twenty-six native cases now include independent checks of every exported row's
 world geometry, actuator reconstruction, timing/speed limits, layer/flow data
 and integrated extrusion. Controls cover failed preflights/fit, output creation
 failure, existing-file preservation and two runs competing for one filename.
@@ -318,3 +318,36 @@ roles reject. JSON adds `dense_wall_profile` and `permitted_wall_side_pairs`
 (included in `permitted_wall_pairs`). Native/imported CSV and fresh-substrate
 checks cover this profile. Walls with connected infill, multiple walls, solid
 regions and physical adhesion/support remain outside this diagnostic.
+
+## Bounded single-layer solid fill
+
+`--object-solid`, or `--stl INPUT.stl --solid`, selects a single flat 100% solid
+plate with no perimeters. Use `../kinexis_sim/fixtures/solid-coupon.cfg`: an 8 by
+4 mm, 0.2 mm high plate on the existing planar substrate. Curved or multilayer
+solid jobs reject explicitly. This is the first solid-role integration gate;
+it does not establish support for a stack of solid layers.
+
+Both external solid patterns are explicitly `monotoniclines`, so PrusaSlicer
+emits unconnected straight paths. Configured first-layer, solid and top widths
+are 0.38 mm inside the fixture's 0.4 mm collision-width envelope. The native
+solid-spacing adjustment is retained: the fixture emits 23 lines, 1,590 samples,
+actual width about 0.390746 mm and relative dose about 0.869565. The extracted
+native role is solid infill. The bridge accepts solid/top-solid roles and rejects
+bridges, turns, other roles, nonmatching heights and widths outside [h,w].
+
+`solid_role` is 1 for native solid infill, 2 for native top solid infill and 0 for
+other paths. `source_width` records the adjusted native width, or zero for legacy
+profiles. JSON appends these fields to each `source_layers` row; CSV appends both
+columns and carries them through the complete contact sequence. Dose preserves
+the native rounded-rectangle area using this actual width. Collision envelopes
+continue to use the full configured width w; the narrower native width never
+shrinks the material/tool bounds. Solid lane pitch uses the actual width-derived
+rounded-bead spacing, with the existing local neighbor exception and all unrelated
+material checks. No source vertices, lanes or native flow are replaced.
+
+Native and independently generated binary-plate cases pass CSV geometry, timing,
+flat dose integration, role/width provenance and freshly sliced substrate fit.
+Controls reject unsupported schedules, insufficient width envelopes, incompatible
+modifiers and inconsistent role/width/dose metadata. Solid-region transitions,
+walls around solid fill, connected solid patterns, multilayer support and physical
+solid coverage/bonding remain open. Output remains diagnostic CSV, not firmware.

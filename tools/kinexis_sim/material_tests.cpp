@@ -28,6 +28,37 @@ int main() {
         check(stats.permitted_contact_pairs>0,"intended fresh contact not exercised");
         reject([&]{check_material(c,actual,0.2,0.02,1);},"work budget");
         auto transition=read_coupon(fixtures+"/transition-coupon.cfg");
+        auto solid_config=read_coupon(fixtures+"/solid-coupon.cfg");
+        const double solid_scale=(0.38-(1-3.14159265358979323846/4)*solid_config.layer_height)/solid_config.bead_width;
+        std::vector<CouponTrack> solid_tracks;
+        for(double x:{-0.51,-0.17,0.17,0.51})
+            solid_tracks.push_back({{x,-1.2},{x,1.2},solid_scale,false,false,false,false,true,2,0.38});
+        auto solid_motion=make_coupon(machine,solid_config,solid_tracks);
+        auto solid_stats=check_material(solid_config,solid_motion,0.2,0.02,solid_config.material_work_budget);
+        check(solid_stats.tracks==4 && solid_stats.permitted_adjacent_pairs>0,"solid adjusted pitch not exercised");
+        auto solid_bad=solid_tracks; solid_bad[0].source_width=0.41;
+        reject([&]{make_coupon(machine,solid_config,solid_bad);},"solid source requires");
+        solid_bad=solid_tracks; solid_bad[0].source_width=0;
+        reject([&]{make_coupon(machine,solid_config,solid_bad);},"solid source requires");
+        solid_bad=solid_tracks; solid_bad[0].solid_role=3;
+        reject([&]{make_coupon(machine,solid_config,solid_bad);},"invalid solid source metadata");
+        auto unsupported_solid=solid_config; unsupported_solid.layers=2;
+        reject([&]{make_coupon(machine,unsupported_solid,solid_tracks);},"solid source requires");
+        unsupported_solid=solid_config; unsupported_solid.curvature_x=0.005;
+        reject([&]{make_coupon(machine,unsupported_solid,solid_tracks);},"solid source requires");
+        solid_bad=solid_tracks; for(auto& leg:solid_bad) leg.volume_scale=1;
+        auto wrong_solid_flow=make_coupon(machine,solid_config,solid_bad);
+        reject([&]{check_material(solid_config,wrong_solid_flow,0.2,0.02,solid_config.material_work_budget);},"solid native width and flow disagree");
+        auto missing_solid=solid_motion;
+        for(auto& frame:missing_solid.frames) {frame.source.solid_role=0; frame.source.source_width=0;}
+        reject([&]{check_material(solid_config,missing_solid,0.2,0.02,solid_config.material_work_budget);},"adjacent raster spacing");
+        auto changed_solid=solid_motion;
+        bool solid_entered=false;
+        for(auto& frame:changed_solid.frames) if(frame.source.fill_id==1 && frame.source.kind=="extrusion") {
+            if(solid_entered) {frame.source.solid_role=1; break;} solid_entered=true;
+        }
+        reject([&]{check_material(solid_config,changed_solid,0.2,0.02,solid_config.material_work_budget);},"infill identity changed");
+        reject([&]{check_material(solid_config,solid_motion,0.3,0.02,solid_config.material_work_budget);},"contact radius");
         std::vector<CouponTrack> raster;
         for(double x:{-0.6,-0.2,0.2,0.6}) raster.push_back({{x,-1.5},{x,1.5},1,false,false,false,false,true});
         auto raster_motion=make_coupon(machine,transition,raster);

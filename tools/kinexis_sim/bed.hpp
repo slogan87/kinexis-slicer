@@ -30,6 +30,8 @@ struct Sample {
     bool closing_leg=false;
     int wall_path_id=0,fill_id=0;
     bool adjacent=false;
+    int solid_role=0;
+    double source_width=0;
 };
 struct Frame { Sample source; Vec3 tip; Vec3 actuators; Pose reconstructed; };
 void validate(const Machine& machine);

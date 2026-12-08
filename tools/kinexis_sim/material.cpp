@@ -78,6 +78,8 @@ MaterialResult check_material(const CouponConfig& c,const CouponResult& motion,d
         bool adjacent=false;
         Vec3 neighbor_start{},neighbor_finish{};
         std::vector<WallLeg> sides;
+        int solid_role=0;
+        double width=0;
     };
     std::map<int,Wall> walls;
     std::map<int,Fill> fills;
@@ -98,10 +100,12 @@ MaterialResult check_material(const CouponConfig& c,const CouponResult& motion,d
             Fill fill; fill.wall=b.wall_path_id; fill.layer=b.layer; fill.begin=fill.end=i;
             fill.scale=b.volume_scale;
             fill.adjacent=b.adjacent;
+            fill.solid_role=b.solid_role; fill.width=b.source_width;
             fill.start=a.tip; fill.finish=b.tip;
             need(fills.emplace(b.fill_id,fill).second,"infill identity was reused");
         } else {
-            need(a.fill_id==b.fill_id && a.wall_path_id==b.wall_path_id && a.adjacent==b.adjacent,"infill identity changed during deposition");
+            need(a.fill_id==b.fill_id && a.wall_path_id==b.wall_path_id && a.adjacent==b.adjacent &&
+                 a.solid_role==b.solid_role && close(a.source_width,b.source_width),"infill identity changed during deposition");
             auto found=fills.find(b.fill_id); need(found!=fills.end(),"invalid infill start");
             need(found->second.layer==b.layer,"infill layer changed during deposition");
             found->second.end=i; found->second.finish=b.tip;
@@ -158,6 +162,12 @@ MaterialResult check_material(const CouponConfig& c,const CouponResult& motion,d
         }
         need(b.fill_id>=0 && b.wall_path_id>=0,where+"negative wall-contact metadata");
         need(!b.adjacent || b.fill_id>0,where+"unbound adjacent contact marker");
+        need(b.solid_role>=0 && b.solid_role<=2 && std::isfinite(b.source_width),where+"invalid solid role or width");
+        if(b.solid_role) {
+            need(c.layers==1 && c.curvature_x==0 && c.curvature_y==0 && b.layer==1 && b.adjacent &&
+                 b.fill_id>0 && b.wall_path_id==0 && b.path_id==0 && b.source_width>=c.layer_height && b.source_width<=c.bead_width,
+                 where+"solid contact requires a bounded single planar layer");
+        } else need(b.source_width==0,where+"unbound source width");
         if(b.fill_id!=previous_marker && b.fill_id>0)
             need(used_fill_markers.insert(b.fill_id).second,where+"wall endpoint contact cannot be reacquired");
         previous_marker=b.fill_id;
@@ -167,6 +177,7 @@ MaterialResult check_material(const CouponConfig& c,const CouponResult& motion,d
             active_fill=&found->second;
             auto wall=walls.find(b.wall_path_id);
             need(b.wall_path_id==active_fill->wall && b.layer==active_fill->layer && b.adjacent==active_fill->adjacent &&
+                 b.solid_role==active_fill->solid_role && close(b.source_width,active_fill->width) &&
                  (active_fill->wall==0 || (wall!=walls.end() && wall->second.layer==active_fill->layer)),
                  where+"infill contact needs a completed same-layer wall");
             auto& fill=*active_fill;
@@ -181,10 +192,13 @@ MaterialResult check_material(const CouponConfig& c,const CouponResult& motion,d
                     if(previous!=last_raster.end()) {
                         const auto& old=fills.at(previous->second);
                         const double offset=fill.start[normal]-old.start[normal];
-                        need(old.track==last_track && old.wall==fill.wall && old.along==along && close(fill.scale,old.scale) &&
+                        const double minimum_pitch=fill.solid_role?
+                            std::max(fill.width,old.width)-(1-pi/4)*c.layer_height:2*wall_endpoint_min;
+                        need(old.track==last_track && old.wall==fill.wall && old.along==along &&
+                             old.solid_role==fill.solid_role && close(fill.scale,old.scale) &&
                              std::abs(std::min(fill.start[along],fill.finish[along])-std::min(old.start[along],old.finish[along]))<=2e-6 &&
                              std::abs(std::max(fill.start[along],fill.finish[along])-std::max(old.start[along],old.finish[along]))<=2e-6 &&
-                             wall_endpoint_min>0 && std::abs(offset)>=2*wall_endpoint_min-2e-6 &&
+                             minimum_pitch>0 && std::abs(offset)>=minimum_pitch-2e-6 &&
                              std::abs(offset)<=c.bead_width+2e-6 && (old.offset==0 || old.offset*offset>0),
                              where+"invalid adjacent raster spacing, span, order or flow");
                         fill.neighbor=old.track; fill.offset=offset;
@@ -243,6 +257,8 @@ MaterialResult check_material(const CouponConfig& c,const CouponResult& motion,d
             need(b.path_id>=0 && b.leg_id>=0 &&
                  (b.path_id>0 || (b.leg_id==0 && !b.closing_leg)),where+"invalid joined path metadata");
             need(std::isfinite(b.volume_scale) && b.volume_scale>0 && b.volume_scale<=1,where+"invalid source flow scale");
+            if(b.solid_role) need(std::abs(b.volume_scale-(b.source_width-(1-pi/4)*c.layer_height)/c.bead_width)<=1e-6,
+                                 where+"solid native width and flow disagree");
             need(de>0 && length>0 && debt<=epsilon,where+"deposition requires recovered E and nonzero XY motion");
             double layer=layer_id*c.layer_height;
             need(close(a.tip[2],coupon_surface(c,layer_id,a.tip[0],a.tip[1])) &&

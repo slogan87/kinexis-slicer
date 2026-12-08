@@ -193,6 +193,33 @@ The combined native fixture explicitly allows twenty million work operations;
 ten million rejects it. Point/cell/index limits remain unchanged. This is not a
 general dense shell/solid solver or a measurement of real wall adhesion.
 
+### Native solid role and adjusted width
+
+An explicitly marked solid lane has role 1 (solid infill) or 2 (top solid infill)
+and a finite native `source_width` in [h,w]. It must be an independent adjacent
+lane without a wall reference, on the only layer of a planar schedule. Generation
+and replay both enforce this restriction. Role and width must remain consistent
+through landing/printing/departure and continuous deposition. Zero role requires
+zero source width, preventing unbound width overrides.
+
+Native solid patterns can adjust their spacing and width. For an actual source
+width u, replay independently checks `rho=(u-(1-pi/4)*h)/w` within 1e-6, and the
+existing E integration still applies. Only the minimum adjacent pitch changes:
+it uses `max(u_current,u_previous)-(1-pi/4)*h`, with the existing 2e-6 mm grid
+allowance. Consecutive solid lanes must share their role, flow, span and direction
+of transverse progression. Mixed roles or changed flow still reject.
+
+All collision boxes, contact-radius size gates and first-interface footprints
+retain the configured envelope width w. Width metadata cannot reduce them. The
+actual native width must fit inside that envelope; oversized tool and width cases
+reject. The local exact-neighbor contact disk is unchanged and no other lanes gain
+permission. An absent solid role falls back to the prior nominal-pitch rule.
+
+This validates bounded single-layer native solid paths and their dose. It does
+not prove physical solid coverage, interlayer load support, solid/sparse boundaries
+or a curved solid stack. The explicit native profile uses monotonic unconnected
+lines; no connectors are discarded to make a solid pattern pass.
+
 ### Reporting and resource limits
 
 `kinexis-scene-check` runs this check before writing any substrate artifact.

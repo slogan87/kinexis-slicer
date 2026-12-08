@@ -13,8 +13,10 @@ namespace {
 void require(bool value,const char* message) {if(!value) throw std::invalid_argument(message);}
 bool close(double a,double b) {return std::abs(a-b)<=1e-6;}
 }
-kinexis::CouponLayers object_layers(const kinexis::CouponConfig& c,bool perimeters,bool alternate,bool taper,const std::string& stl_path,bool outline,bool joined,bool mixed,bool dense) {
+kinexis::CouponLayers object_layers(const kinexis::CouponConfig& c,bool perimeters,bool alternate,bool taper,const std::string& stl_path,bool outline,bool joined,bool mixed,bool dense,bool solid) {
     using namespace Slic3r;
+    if(solid) require(c.layers==1 && c.curvature_x==0 && c.curvature_y==0 && c.bead_width>=0.38,
+                      "solid profile requires one planar layer and width envelope >= 0.38 mm");
     auto config=DynamicPrintConfig::full_print_config_with({
         {"layer_height",c.layer_height},{"first_layer_height",c.layer_height},
         {"extrusion_width",c.bead_width},{"infill_extrusion_width",c.bead_width},
@@ -33,6 +35,11 @@ kinexis::CouponLayers object_layers(const kinexis::CouponConfig& c,bool perimete
     if(mixed) config.set_deserialize_strict({{"perimeters",1},{"perimeter_generator","classic"},
         {"perimeter_extrusion_width",c.bead_width},{"external_perimeter_extrusion_width",c.bead_width},
         {"fill_density",dense?"90%":"10%"},{"fill_angle",90.0},{"infill_overlap","0%"},{"infill_anchor",0.0},{"infill_anchor_max",0.0}});
+    if(solid) config.set_deserialize_strict({{"fill_density","100%"},{"top_solid_layers",1},{"bottom_solid_layers",1},
+        {"top_fill_pattern","monotoniclines"},{"bottom_fill_pattern","monotoniclines"},
+        {"solid_infill_extrusion_width",0.38},{"top_infill_extrusion_width",0.38},
+        {"first_layer_extrusion_width",0.38},{"fill_angle",90.0},{"perimeter_generator","classic"},
+        {"solid_infill_below_area",0.0},{"infill_overlap","0%"}});
     Model model;
     auto mesh=make_cube(c.x_max-c.x_min,c.y_max-c.y_min,c.layers*c.layer_height);
     mesh.translate(float(c.x_min),float(c.y_min),0);
@@ -75,12 +82,13 @@ kinexis::CouponLayers object_layers(const kinexis::CouponConfig& c,bool perimete
                 path=&loop->paths.front();
             }
             require(path && ((outline || visiting_wall)?(path->role()==ExtrusionRole::ExternalPerimeter || path->role()==ExtrusionRole::Perimeter):
-                                      path->role()==ExtrusionRole::InternalInfill),"native extrusion role is unsupported");
+                        solid?(path->role()==ExtrusionRole::SolidInfill || path->role()==ExtrusionRole::TopSolidInfill):
+                               path->role()==ExtrusionRole::InternalInfill),"native extrusion role is unsupported");
             require((outline || visiting_wall)?(loop && path->polyline.points.size()>=5 && path->polyline.points.front()==path->polyline.points.back()):
                             (joined?path->polyline.points.size()>=2:path->polyline.points.size()==2),"native path turns/joins are unsupported");
-            require(close(path->width(),c.bead_width) && close(path->height(),c.layer_height),
+            require((solid?(path->width()>=c.layer_height && path->width()<=c.bead_width):close(path->width(),c.bead_width)) && close(path->height(),c.layer_height),
                     "native source width/height differs from bead model");
-            const double expected=c.bead_width*c.layer_height-(1-3.14159265358979323846/4)*c.layer_height*c.layer_height;
+            const double expected=(solid?path->width():c.bead_width)*c.layer_height-(1-3.14159265358979323846/4)*c.layer_height*c.layer_height;
             require(c.bead_width>=c.layer_height && close(path->mm3_per_mm(),expected),
                     "native source flow is unsupported");
             for(size_t j=1;j<path->polyline.points.size();++j) {
@@ -90,11 +98,12 @@ kinexis::CouponLayers object_layers(const kinexis::CouponConfig& c,bool perimete
                                   {unscale<double>(b.x()),unscale<double>(b.y())},
                                   path->mm3_per_mm()/(c.bead_width*c.layer_height),j>1,
                                   j+1==path->polyline.points.size() && path->polyline.points.front()==path->polyline.points.back(),
-                                  mixed && visiting_wall,mixed && !visiting_wall,dense && !visiting_wall});
+                                  mixed && visiting_wall,mixed && !visiting_wall,(dense || solid) && !visiting_wall,
+                                  solid?(path->role()==ExtrusionRole::TopSolidInfill?2:1):0,solid?path->width():0});
             }
         };
         for(const auto* region:layer->regions()) {
-            require(close(region->region().config().fill_density.value,dense?90:mixed?10:outline?0:20),"native source density differs from fixture");
+            require(close(region->region().config().fill_density.value,solid?100:dense?90:mixed?10:outline?0:20),"native source density differs from fixture");
             require(region->thin_fills().empty(),"native thin paths are unsupported");
             if(mixed) {
                 visiting_wall=true; visit(region->perimeters()); visiting_wall=false; visit(region->fills());

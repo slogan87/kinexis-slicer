@@ -107,6 +107,12 @@ CouponResult make_coupon_layers(const Machine& machine,const CouponConfig& c,con
         for(const auto& track:tracks) {
             need(std::isfinite(track.volume_scale) && track.volume_scale>0 && track.volume_scale<=1,
                  "invalid source flow scale");
+            need(track.solid_role>=0 && track.solid_role<=2 && std::isfinite(track.source_width),"invalid solid source metadata");
+            if(track.solid_role) need(c.layers==1 && c.curvature_x==0 && c.curvature_y==0 && track.adjacent &&
+                !track.wall && !track.wall_contact && !track.join_previous && !track.close_loop &&
+                track.source_width>=c.layer_height && track.source_width<=c.bead_width,
+                "solid source requires a bounded single planar layer");
+            else need(track.source_width==0,"unbound source width");
             for(const auto& p:{track.start,track.end})
                 need(std::isfinite(p[0]) && std::isfinite(p[1]) && p[0]>=c.x_min && p[0]<=c.x_max &&
                      p[1]>=c.y_min && p[1]<=c.y_max,"source track outside coupon domain");
@@ -310,6 +316,7 @@ CouponResult make_coupon_layers(const Machine& machine,const CouponConfig& c,con
         if(contact && contact->fill_id>0) {
             sample.layer=contact->layer; sample.wall_path_id=contact->wall_path_id; sample.fill_id=contact->fill_id;
             sample.adjacent=contact->adjacent;
+            sample.solid_role=contact->solid_role; sample.source_width=contact->source_width;
         }
         move(sample,false,clear,planner_layer);
     };
@@ -330,6 +337,7 @@ CouponResult make_coupon_layers(const Machine& machine,const CouponConfig& c,con
         Sample contact{}; contact.layer=layer; contact.wall_path_id=wall_path;
         contact.fill_id=(track.wall_contact || track.adjacent)?++next_fill:0;
         contact.adjacent=track.adjacent;
+        contact.solid_role=track.solid_role; contact.source_width=track.source_width;
         planner_layer=layer;
         double x=track.start[0],y=track.start[1],end_x=track.end[0],end_y=track.end[1];
         if(!first && !track.join_previous) {
@@ -346,7 +354,8 @@ CouponResult make_coupon_layers(const Machine& machine,const CouponConfig& c,con
             if(!first) waypoint(tip,orientation(layer,x,y),"transition",out.samples.back().extrusion+c.retract,false,&contact);
         }
         move({0,"extrusion",{end_x,end_y,coupon_surface(c,layer,end_x,end_y)},0,orientation(layer,end_x,end_y),layer,track.volume_scale,
-              path_id,leg_id,track.close_loop,track.wall?path_id:track.wall_contact?wall_path:0,contact.fill_id,track.adjacent},true,false,layer);
+              path_id,leg_id,track.close_loop,track.wall?path_id:track.wall_contact?wall_path:0,contact.fill_id,track.adjacent,
+              track.solid_role,track.source_width},true,false,layer);
         first=false;
     }
     auto last=out.samples.back();

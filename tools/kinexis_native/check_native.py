@@ -496,6 +496,98 @@ class NativeInfill(unittest.TestCase):
             self.assertIn('mixed perimeter/infill',result.stderr)
             self.assertEqual(result.stdout,'')
 
+    def test_native_solid_role_width_dose_and_csv(self):
+        # Native Flow stores both dimensions and the resulting area in float32.
+        f32=lambda value: struct.unpack('<f',struct.pack('<f',value))[0]
+        native_height=f32(0.2)
+        native_area_for=lambda width: f32(width*native_height-(1-math.pi/4)*native_height**2)
+        with tempfile.TemporaryDirectory() as folder:
+            points,faces=box()
+            source=Path(folder)/'solid plate.stl'
+            original=binary_stl([(x*0.4,y*0.5,z/24) for x,y,z in points],faces)
+            source.write_bytes(original)
+            for number,mode in enumerate((('--object-solid',),('--stl',str(source),'--solid'))):
+                with self.subTest(mode=mode):
+                    output=Path(folder)/('solid-'+str(number)+'.csv')
+                    result=self.run_case(FIXTURES/'solid-coupon.cfg',(*mode,'--csv',str(output)))
+                    self.assertEqual(result.returncode,0,result.stderr)
+                    report=json.loads(result.stdout)
+                    self.assertTrue(report['solid_profile'])
+                    self.assertTrue(report['native_planar_flow_preserved'])
+                    self.assertTrue(report['first_interface_fit_checked'])
+                    self.assertFalse(report['printer_safe'])
+                    self.assertFalse(report['firmware_exported'])
+                    self.assertEqual(report['layers'],1)
+                    self.assertEqual(report['material_tracks'],23)
+                    self.assertGreater(report['permitted_adjacent_pairs'],0)
+                    paths=report['source_layers'][0]
+                    total=0
+                    for path,warped in zip(paths,report['warped_tracks']):
+                        width=path[11]
+                        self.assertIn(path[10],(1,2))
+                        self.assertGreater(width,0.38)
+                        self.assertLessEqual(width,0.4)
+                        native_area=native_area_for(width)
+                        self.assertAlmostEqual(path[4],native_area/(0.4*0.2),places=6)
+                        expected=native_area*math.hypot(path[2]-path[0],path[3]-path[1])
+                        self.assertAlmostEqual(warped[-1]*math.pi*1.75**2/4,expected,delta=report['volume_error_bound_mm3']+1e-8)
+                        self.assertAlmostEqual(warped[3],2.2)
+                        self.assertAlmostEqual(warped[6],2.2)
+                        total+=expected
+                    self.assertEqual(len(paths),23)
+                    self.assertEqual(len(report['warped_tracks']),23)
+                    self.assertAlmostEqual(report['volume_mm3'],total,delta=report['volume_error_bound_mm3']+1e-8)
+                    with output.open(newline='') as stream:
+                        rows=[{k:v if k=='kind' else float(v) for k,v in row.items()} for row in csv.DictReader(stream)]
+                    self.assertEqual(len(rows),report['samples'])
+                    deposited=0; seen=set(); previous=0
+                    for a,b in zip(rows,rows[1:]):
+                        dt=b['time']-a['time']; self.assertGreater(dt,0)
+                        for key,limit in [('world_x',100),('world_y',100),('world_z',30),('axis_U',10),('axis_V',10),('axis_W',10),('e',25)]:
+                            self.assertLessEqual(abs(b[key]-a[key])/dt,limit+1e-8)
+                        identity=b['fill_id']
+                        if identity:
+                            self.assertIn(b['solid_role'],(1,2))
+                            self.assertEqual(b['adjacent'],1)
+                            self.assertEqual(b['wall_path_id'],0)
+                            if identity!=previous:
+                                self.assertNotIn(identity,seen); seen.add(identity)
+                            if b['kind']=='extrusion':
+                                length=math.hypot(b['x']-a['x'],b['y']-a['y'])
+                                area=native_area_for(b['source_width'])
+                                dose=(b['e']-a['e'])*math.pi*1.75**2/4
+                                self.assertAlmostEqual(dose,area*length,delta=1e-8)
+                                self.assertLessEqual(length,0.1+1e-9)
+                                self.assertEqual(b['pitch'],0); self.assertEqual(b['roll'],0)
+                                self.assertAlmostEqual(b['world_z'],b['z']+5)
+                                deposited+=dose
+                        else:
+                            self.assertEqual(b['solid_role'],0); self.assertEqual(b['source_width'],0)
+                        previous=identity
+                    self.assertEqual(len(seen),23)
+                    self.assertAlmostEqual(deposited,total,delta=1e-7)
+            self.assertEqual(source.read_bytes(),original)
+
+    def test_solid_profile_rejects_unsupported_geometry_and_width(self):
+        original=(FIXTURES/'solid-coupon.cfg').read_text()
+        for old,new,message in [('layers 1','layers 2','one planar layer'),
+                                ('surface 0 0','surface 0.005 0','one planar layer'),
+                                ('bead_width 0.4','bead_width 0.385','width/height')]:
+            with self.subTest(new=new),tempfile.TemporaryDirectory() as folder:
+                config=Path(folder)/'solid.cfg'; config.write_text(original.replace(old,new))
+                output=Path(folder)/'rejected.csv'
+                result=self.run_case(config,('--object-solid','--csv',str(output)))
+                self.assertNotEqual(result.returncode,0)
+                self.assertIn(message,result.stderr)
+                self.assertEqual(result.stdout,''); self.assertFalse(output.exists())
+
+    def test_invalid_solid_modifiers(self):
+        for extra in (('--solid',),('--object-solid','--dense'),('--object-solid','--dense-wall'),
+                      ('--object-solid','--mixed'),('--object-solid','--outline'),('--object-solid','--joined-infill')):
+            result=self.run_case(FIXTURES/'solid-coupon.cfg',extra)
+            self.assertNotEqual(result.returncode,0)
+            self.assertEqual(result.stdout,'')
+
     def test_first_interface_failure_rejects(self):
         with tempfile.TemporaryDirectory() as folder:
             fit=Path(folder)/'fit.cfg'

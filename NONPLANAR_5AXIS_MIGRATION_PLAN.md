@@ -609,3 +609,33 @@ General solid regions, multiple walls, connected dense infill, arbitrary meshes,
 physical bead bonding/support and production firmware export remain open. The
 next software increment is explicit solid-region roles within bounded raster
 geometry. Hardware order remains Duet after software, then Klipper last.
+
+## 2026-12-08: bounded native single-layer solid roles
+
+Added `--object-solid` and imported-STL `--solid` for an 8 by 4 mm, single flat
+0.2 mm plate with 100% solid fill and no walls. Both external patterns use native
+Monotonic Lines; connected paths, other roles and unsupported schedules reject.
+The profile explicitly requests 0.38 mm widths within a 0.4 mm collision envelope.
+Native solid-spacing adjustment is preserved: 23 solid-infill lines, 1,590 checked
+samples, adjusted width about 0.390746 mm and rho about 0.869565.
+
+Source rows and checked CSV add solid-role and actual-width metadata, retained
+through landing/printing/departure. Role 1 means native solid infill, 2 top solid
+infill; legacy paths retain zero role/width. Replay independently relates actual
+width to rounded-bead flow and uses that width for the minimum solid-lane pitch.
+All collision boxes, contact-radius size gates and fit footprints retain the
+full configured width. Native float32 dimension/area rounding is accounted for
+in independent dose tests; extrusion itself preserves the native source flow.
+
+All eleven core groups, twenty-six native cases and ninety-two material checks
+pass locally. Native and independent binary-plate paths pass role/width, timing,
+CSV and dose controls; freshly sliced substrate integration covers sixteen
+native/imported profiles. Controls reject missing/forged metadata, unsupported
+layers/curvature, width envelopes, flow mismatches and incompatible modifiers.
+The previous full Windows build for 6ad6a8c68 passed; this increment's CI is
+tracked separately. Checked solid CSV/JSON and the foundation patch are refreshed.
+
+This validates a single planar solid layer before attempting a solid stack.
+Multilayer or curved solid support, solid/sparse boundaries, solid walls and
+physical solid coverage/bonding remain open. Next is bounded multilayer solid
+layout/support; hardware remains software first, then Duet, with Klipper last.

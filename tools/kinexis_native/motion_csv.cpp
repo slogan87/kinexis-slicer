@@ -32,7 +32,7 @@ void write_motion_csv_new(const std::filesystem::path& path,const kinexis::Machi
         line.imbue(std::locale::classic()); line<<std::setprecision(17);
         line<<"time,kind,x,y,z,e,lift,pitch,roll,world_x,world_y,world_z";
         for(const auto& axis:machine.actuators) line<<','<<field("axis_"+axis.name);
-        line<<",position_bound,layer,surface_fraction,volume_scale,path_id,leg_id,closing_leg,wall_path_id,fill_id,adjacent\n"; write(line.str());
+        line<<",position_bound,layer,surface_fraction,volume_scale,path_id,leg_id,closing_leg,wall_path_id,fill_id,adjacent,solid_role,source_width\n"; write(line.str());
         for(size_t i=0;i<motion.frames.size();++i) {
             line.str(""); line.clear();
             const auto& frame=motion.frames[i]; const auto& sample=frame.source;
@@ -43,7 +43,8 @@ void write_motion_csv_new(const std::filesystem::path& path,const kinexis::Machi
             for(double n:frame.actuators) line<<','<<n;
             line<<','<<motion.position_bounds.at(i)<<','<<sample.layer<<','
                 <<kinexis::coupon_fraction(config,sample.layer)<<','<<sample.volume_scale<<','
-                <<sample.path_id<<','<<sample.leg_id<<','<<sample.closing_leg<<','<<sample.wall_path_id<<','<<sample.fill_id<<','<<sample.adjacent<<'\n';
+                <<sample.path_id<<','<<sample.leg_id<<','<<sample.closing_leg<<','<<sample.wall_path_id<<','<<sample.fill_id<<','<<sample.adjacent<<','
+                <<sample.solid_role<<','<<sample.source_width<<'\n';
             write(line.str());
         }
         int status=std::fclose(file); file=nullptr;
