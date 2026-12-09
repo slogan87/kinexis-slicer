@@ -195,9 +195,12 @@ general dense shell/solid solver or a measurement of real wall adhesion.
 
 ### Native solid role and adjusted width
 
-An explicitly marked solid lane has role 1 (solid infill) or 2 (top solid infill)
-and a finite native `source_width` in [h,w]. It must be an independent adjacent
-lane without a wall reference, in a planar schedule of at most two layers. Generation
+An explicitly marked planar lane has role 1 (solid infill), 2 (top solid infill)
+or 3 (native internal infill at requested 100% density). Role 3 is distinct from
+native solid infill and restricted to the middle of a three-layer job. The native
+bridge verifies the requested region density; this does not certify actual
+physical density. Each lane has a finite native `source_width` in [h,w]. It must
+be independent and adjacent, without a wall reference, in at most three planar layers. Generation
 and replay both enforce this restriction. Role and width must remain consistent
 through landing/printing/departure and continuous deposition. Zero role requires
 zero source width, preventing unbound width overrides.
@@ -207,7 +210,7 @@ width u, replay independently checks `rho=(u-(1-pi/4)*h)/w` within 1e-6, and the
 existing E integration still applies. Only the minimum adjacent pitch changes:
 it uses `max(u_current,u_previous)-(1-pi/4)*h`, with the existing 2e-6 mm grid
 allowance. Consecutive solid lanes must share their role, flow, span and direction
-of transverse progression. Mixed roles or changed flow still reject.
+of transverse progression. Mixed roles or changed flow within one layer's raster still reject.
 
 All collision boxes, contact-radius size gates and first-interface footprints
 retain the configured envelope width w. Width metadata cannot reduce them. The
@@ -217,10 +220,10 @@ permission. An absent solid role falls back to the prior nominal-pitch rule.
 
 This validates bounded native solid paths and their dose. It does not prove
 physical solid coverage, interlayer load support, solid/sparse boundaries or a
-curved solid stack. The explicit native profiles use monotonic unconnected
-lines; no connectors are discarded to make a solid pattern pass.
+curved solid stack. The explicit native profiles use unconnected monotonic outer
+lines and rectilinear full-density interior lines; no connectors are discarded.
 
-### Contracted planar strip support for two solid layers
+### Contracted planar strip support
 
 For a solid upper centerline, each eligible preceding solid lane contributes a
 declared rectangular support footprint: actual native width u by source segment
@@ -235,7 +238,7 @@ Clip the complete upper segment against each retained rectangle, giving closed
 parameter intervals in [0,1]. Sort and merge them; any gap rejects, allowing only
 1e-12 parameter rounding. Checking endpoints or isolated lower-lane crossings
 is insufficient. Invalid/overflowing coordinates, empty or overly contracted
-strips, sparse/unknown roles and more than 100 lower lanes cannot establish
+strips, unmarked/sparse/unknown roles and more than 100 lower lanes cannot establish
 support. Generation checks every upper lane before making motion.
 
 Replay independently rebuilds the support set from completed solid deposition
@@ -251,6 +254,16 @@ position tolerance to 0.015 mm opens gaps and rejects. Independent controls cove
 missing strips, overhangs, sparse support, excessive uncertainty, future support,
 dropped roles, coordinate overflow and native-grid slant. This establishes only
 virtual centerline support, not full upper-bead coverage or physical load support.
+
+The three-layer requested-full-density profile extends this same criterion
+through roles 1/3/2, preserving native independent rectilinear interior paths.
+The interior uses actual native width 0.38 mm, not the larger nominal collision
+envelope. At a 0.002 mm position tolerance, contracted middle strips cover all
+third-layer centerlines; at 0.005 mm they leave gaps and reject. Replay never
+skips a missing middle strip by borrowing support from the first layer. Controls
+also reject misplaced role 3 and joined/connected source paths. This adds no new
+contact exception and does not authorize adaptive variable-width internal-solid
+MultiPaths; those entities reject without flattening or filtering.
 
 ### Reporting and resource limits
 

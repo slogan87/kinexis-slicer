@@ -40,9 +40,9 @@ int main() {
         reject([&]{make_coupon(machine,solid_config,solid_bad);},"solid source requires");
         solid_bad=solid_tracks; solid_bad[0].source_width=0;
         reject([&]{make_coupon(machine,solid_config,solid_bad);},"solid source requires");
-        solid_bad=solid_tracks; solid_bad[0].solid_role=3;
+        solid_bad=solid_tracks; solid_bad[0].solid_role=4;
         reject([&]{make_coupon(machine,solid_config,solid_bad);},"invalid solid source metadata");
-        auto unsupported_solid=solid_config; unsupported_solid.layers=3;
+        auto unsupported_solid=solid_config; unsupported_solid.layers=4;
         reject([&]{make_coupon(machine,unsupported_solid,solid_tracks);},"solid source requires");
         unsupported_solid=solid_config; unsupported_solid.curvature_x=0.005;
         reject([&]{make_coupon(machine,unsupported_solid,solid_tracks);},"solid source requires");
@@ -102,6 +102,28 @@ int main() {
         auto grid_motion=make_coupon_layers(machine,stack_config,grid_stack);
         check(check_material(stack_config,grid_motion,0.2,0.02,stack_config.material_work_budget).tracks==17,
               "native solid grid-angle allowance rejected");
+        auto volume_config=stack_config; volume_config.layers=3;
+        auto volume=stack; volume.push_back(stack[0]);
+        for(auto& leg:volume[1]) leg.solid_role=3;
+        for(auto& leg:volume[2]) {leg.start[1]=-0.95; leg.end[1]=0.95; leg.solid_role=2;}
+        auto volume_motion=make_coupon_layers(machine,volume_config,volume);
+        auto volume_stats=check_material(volume_config,volume_motion,0.2,0.02,volume_config.material_work_budget);
+        check(volume_stats.tracks==28 && volume_stats.solid_strip_support_checks==17,"three-layer internal-density replay rejected");
+        auto wrong_internal=volume; wrong_internal[0][0].solid_role=3;
+        reject([&]{make_coupon_layers(machine,volume_config,wrong_internal);},"middle of three layers");
+        auto wrong_internal_replay=volume_motion;
+        for(auto& frame:wrong_internal_replay.frames) if(frame.source.layer==1 && frame.source.fill_id>0) frame.source.solid_role=3;
+        reject([&]{check_material(volume_config,wrong_internal_replay,0.2,0.02,volume_config.material_work_budget);},"middle of three layers");
+        auto missing_middle=volume; missing_middle[1].erase(missing_middle[1].begin()+3);
+        reject([&]{make_coupon_layers(machine,volume_config,missing_middle);},"strip support");
+        auto skipped_middle=volume[2][0]; skipped_middle.start[1]+=0.2; skipped_middle.end[1]+=0.2;
+        check(solid_centerline_supported(volume_config,skipped_middle,volume[0]),"older layer control does not cover target");
+        check(!solid_centerline_supported(volume_config,skipped_middle,volume[1]),"middle layer control unexpectedly covers target");
+        auto skipped_middle_replay=volume_motion;
+        for(auto& frame:skipped_middle_replay.frames) if(frame.source.layer==3) frame.source.tip[1]+=0.2;
+        reject([&]{check_material(volume_config,skipped_middle_replay,0.2,0.02,volume_config.material_work_budget);},"solid replay lacks completed");
+        auto connected_volume=volume; connected_volume[1][1].join_previous=true;
+        reject([&]{make_coupon_layers(machine,volume_config,connected_volume);},"solid source requires");
         std::vector<CouponTrack> raster;
         for(double x:{-0.6,-0.2,0.2,0.6}) raster.push_back({{x,-1.5},{x,1.5},1,false,false,false,false,true});
         auto raster_motion=make_coupon(machine,transition,raster);

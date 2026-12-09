@@ -187,7 +187,7 @@ linear world/actuator interpolation. This CSV is a review format, not firmware
 G-code or the legacy `kinexis-sim` input schema. The standalone raw coupon CSV
 command retains its existing separate behavior.
 
-Twenty-nine native cases now include independent checks of every exported row's
+Thirty-three native cases now include independent checks of every exported row's
 world geometry, actuator reconstruction, timing/speed limits, layer/flow data
 and integrated extrusion. Controls cover failed preflights/fit, output creation
 failure, existing-file preservation and two runs competing for one filename.
@@ -335,8 +335,9 @@ actual width about 0.390746 mm and relative dose about 0.869565. The extracted
 native role is solid infill. The bridge accepts solid/top-solid roles and rejects
 bridges, turns, other roles, nonmatching heights and widths outside [h,w].
 
-`solid_role` is 1 for native solid infill, 2 for native top solid infill and 0 for
-other paths. `source_width` records the adjusted native width, or zero for legacy
+`solid_role` is 1 for native solid infill, 2 for native top solid infill, 3 for the
+three-layer profile's requested-full-density internal infill, and 0 for unmarked
+paths. `source_width` records the native width, or zero for legacy
 profiles. JSON appends these fields to each `source_layers` row; CSV appends both
 columns and carries them through the complete contact sequence. Dose preserves
 the native rounded-rectangle area using this actual width. Collision envelopes
@@ -382,3 +383,37 @@ imported plates pass independent fixture-specific interval coverage, per-row
 dose, speed and fresh-substrate checks. `physical_bead_support_validated` stays
 false. This does not prove support of an entire upper bead footprint or load,
 and does not authorize longer internal-solid stacks or curved solid layers.
+
+## Three-layer plate with requested 100% interior density
+
+`--object-solid-volume`, or `--stl INPUT.stl --solid-volume`, selects exactly
+three planar layers. The middle uses native rectilinear infill, requested density
+100%, 0.38 mm infill width and zero anchors. Native PrusaSlicer labels these paths
+`InternalInfill`, not `SolidInfill`; this distinction is preserved as protocol
+`solid_role=3`. Roles 1 and 2 retain their existing native solid/top-solid meanings.
+Role 3 is allowed only in the middle of a three-layer job, with the region's
+requested 100% density checked by the native bridge. It is not a physical density
+or void-free coverage certificate. Native flow is not compensated or replaced.
+
+Use `../kinexis_sim/fixtures/solid-volume-coupon.cfg`: 8 by 4 by 0.6 mm, with a
+0.42 mm collision envelope and numerical position tolerance 0.002 mm. Native
+bottom/interior/top layers contain 23/11/23 independent lines: 57 tracks and
+4,640 checked samples. Their roles are 1/3/2; outer adjusted widths are about
+0.390746 mm and the interior retains its native 0.38 mm width. Every source
+coordinate, direction, lane, width and dose is retained.
+
+The same contracted-strip criterion is checked against each immediately preceding
+layer, including the third layer against the middle rather than older material.
+Contraction is 0.004002 mm here; 34 upper paths are checked independently during
+replay. Increasing the tolerance to 0.005 mm opens gaps in the contracted middle
+strips and rejects. The tighter budget is a declared virtual numerical condition,
+not measured machine calibration. JSON adds `solid_volume_profile`; CSV retains
+the distinct role 3, width, layer and native dose provenance.
+
+Forcing native `solid_infill_every_layers=1` instead invokes adaptive Ensuring
+internal-solid geometry. The regression control `--object-solid-adaptive` rejects
+the resulting variable-width MultiPath at layer 2, including bounded part/width
+diagnostics. It emits no success/motion output and preserves existing files.
+Unsupported polyline connectors likewise reject with bounded vertex diagnostics;
+they are never discarded to make this profile pass. Adaptive variable-width
+connectors, longer stacks, solid walls and curved solids remain future work.

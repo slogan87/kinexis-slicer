@@ -5,17 +5,21 @@
 #include "libslic3r/LayerRegion.hpp"
 #include "libslic3r/Model.hpp"
 #include "libslic3r/ExtrusionEntityCollection.hpp"
+#include <algorithm>
 #include <cmath>
 #include <functional>
+#include <sstream>
 #include <stdexcept>
 
 namespace {
 void require(bool value,const char* message) {if(!value) throw std::invalid_argument(message);}
 bool close(double a,double b) {return std::abs(a-b)<=1e-6;}
 }
-kinexis::CouponLayers object_layers(const kinexis::CouponConfig& c,bool perimeters,bool alternate,bool taper,const std::string& stl_path,bool outline,bool joined,bool mixed,bool dense,bool solid,bool solid_stack) {
+kinexis::CouponLayers object_layers(const kinexis::CouponConfig& c,bool perimeters,bool alternate,bool taper,const std::string& stl_path,bool outline,bool joined,bool mixed,bool dense,bool solid,bool solid_stack,bool solid_volume,bool adaptive) {
     using namespace Slic3r;
-    if(solid_stack) require(c.layers==2 && c.curvature_x==0 && c.curvature_y==0 && c.bead_width>=0.38,
+    if(solid_volume) require(c.layers==3 && c.curvature_x==0 && c.curvature_y==0 && c.bead_width>=0.38,
+                            "solid-volume profile requires exactly three planar layers and width envelope >= 0.38 mm");
+    else if(solid_stack) require(c.layers==2 && c.curvature_x==0 && c.curvature_y==0 && c.bead_width>=0.38,
                            "solid-stack profile requires exactly two planar layers and width envelope >= 0.38 mm");
     else if(solid) require(c.layers==1 && c.curvature_x==0 && c.curvature_y==0 && c.bead_width>=0.38,
                           "solid profile requires one planar layer and width envelope >= 0.38 mm");
@@ -42,6 +46,8 @@ kinexis::CouponLayers object_layers(const kinexis::CouponConfig& c,bool perimete
         {"solid_infill_extrusion_width",0.38},{"top_infill_extrusion_width",0.38},
         {"first_layer_extrusion_width",0.38},{"fill_angle",90.0},{"perimeter_generator","classic"},
         {"solid_infill_below_area",0.0},{"infill_overlap","0%"}});
+    if(solid_volume) config.set_deserialize_strict({{"fill_pattern","rectilinear"},{"infill_extrusion_width",0.38},
+                                                  {"solid_infill_every_layers",adaptive?1:0}});
     Model model;
     auto mesh=make_cube(c.x_max-c.x_min,c.y_max-c.y_min,c.layers*c.layer_height);
     mesh.translate(float(c.x_min),float(c.y_min),0);
@@ -79,13 +85,37 @@ kinexis::CouponLayers object_layers(const kinexis::CouponConfig& c,bool perimete
             }
             const auto* loop=dynamic_cast<const ExtrusionLoop*>(&entity);
             const auto* path=dynamic_cast<const ExtrusionPath*>(&entity);
+            if(const auto* multi=dynamic_cast<const ExtrusionMultiPath*>(&entity)) {
+                std::ostringstream message;
+                message<<"native variable-width/multi-path entity is unsupported at layer "<<k<<" ("<<multi->paths.size()<<" parts)";
+                for(size_t j=0;j<std::min(size_t(3),multi->paths.size());++j)
+                    message<<" width="<<multi->paths[j].width()<<" vertices="<<multi->paths[j].polyline.points.size();
+                throw std::invalid_argument(message.str());
+            }
             if(loop) {
                 require((outline || visiting_wall) && loop->paths.size()==1,"native multi-flow perimeter loop is unsupported");
                 path=&loop->paths.front();
             }
-            require(path && ((outline || visiting_wall)?(path->role()==ExtrusionRole::ExternalPerimeter || path->role()==ExtrusionRole::Perimeter):
-                        solid?(path->role()==ExtrusionRole::SolidInfill || path->role()==ExtrusionRole::TopSolidInfill):
-                               path->role()==ExtrusionRole::InternalInfill),"native extrusion role is unsupported");
+            const bool accepted_role=path && ((outline || visiting_wall)?(path->role()==ExtrusionRole::ExternalPerimeter || path->role()==ExtrusionRole::Perimeter):
+                        solid?((solid_volume && k==2)?path->role()==ExtrusionRole::InternalInfill:
+                               (path->role()==ExtrusionRole::SolidInfill || path->role()==ExtrusionRole::TopSolidInfill)):
+                               path->role()==ExtrusionRole::InternalInfill);
+            if(!accepted_role) {
+                std::ostringstream message;
+                message<<"native extrusion role is unsupported at layer "<<k;
+                if(path) message<<": "<<gcode_extrusion_role_to_string(extrusion_role_to_gcode_extrusion_role(path->role()))
+                                <<" bridge="<<path->role().is_bridge()<<" width="<<path->width()<<" height="<<path->height();
+                throw std::invalid_argument(message.str());
+            }
+            if(solid && path->polyline.points.size()!=2) {
+                std::ostringstream message;
+                message<<"native solid polyline needs connector support ("<<path->polyline.points.size()<<" vertices):";
+                for(size_t j=0;j<std::min(size_t(12),path->polyline.points.size());++j) {
+                    const auto p=path->polyline.points[j]+object.center_offset();
+                    message<<' '<<unscale<double>(p.x())<<','<<unscale<double>(p.y());
+                }
+                throw std::invalid_argument(message.str());
+            }
             require((outline || visiting_wall)?(loop && path->polyline.points.size()>=5 && path->polyline.points.front()==path->polyline.points.back()):
                             (joined?path->polyline.points.size()>=2:path->polyline.points.size()==2),"native path turns/joins are unsupported");
             require((solid?(path->width()>=c.layer_height && path->width()<=c.bead_width):close(path->width(),c.bead_width)) && close(path->height(),c.layer_height),
@@ -101,7 +131,7 @@ kinexis::CouponLayers object_layers(const kinexis::CouponConfig& c,bool perimete
                                   path->mm3_per_mm()/(c.bead_width*c.layer_height),j>1,
                                   j+1==path->polyline.points.size() && path->polyline.points.front()==path->polyline.points.back(),
                                   mixed && visiting_wall,mixed && !visiting_wall,(dense || solid) && !visiting_wall,
-                                  solid?(path->role()==ExtrusionRole::TopSolidInfill?2:1):0,solid?path->width():0});
+                                  solid?(path->role()==ExtrusionRole::InternalInfill?3:path->role()==ExtrusionRole::TopSolidInfill?2:1):0,solid?path->width():0});
             }
         };
         for(const auto* region:layer->regions()) {

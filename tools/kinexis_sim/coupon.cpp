@@ -24,7 +24,7 @@ double coupon_fraction(const CouponConfig& c,int layer) {
 bool solid_centerline_supported(const CouponConfig& c,const CouponTrack& upper,const std::vector<CouponTrack>& lower) {
     if(c.curvature_x!=0 || c.curvature_y!=0 || !std::isfinite(c.position_tolerance) || c.position_tolerance<=0 ||
        !std::isfinite(c.bead_width) || !std::isfinite(c.layer_height) || c.layer_height<=0 || c.bead_width<c.layer_height ||
-       upper.solid_role<1 || upper.solid_role>2 || !upper.adjacent || upper.wall || upper.wall_contact || upper.join_previous || upper.close_loop ||
+       upper.solid_role<1 || upper.solid_role>3 || !upper.adjacent || upper.wall || upper.wall_contact || upper.join_previous || upper.close_loop ||
        !std::isfinite(upper.source_width) || upper.source_width<c.layer_height || upper.source_width>c.bead_width || lower.empty() || lower.size()>100) return false;
     std::array<double,2> delta{upper.end[0]-upper.start[0],upper.end[1]-upper.start[1]};
     for(double n:{upper.start[0],upper.start[1],upper.end[0],upper.end[1]}) if(!std::isfinite(n)) return false;
@@ -33,7 +33,7 @@ bool solid_centerline_supported(const CouponConfig& c,const CouponTrack& upper,c
     const double contraction=2*c.position_tolerance+2e-6;
     std::vector<std::array<double,2>> intervals;
     for(const auto& old:lower) {
-        if(old.solid_role<1 || old.solid_role>2 || !old.adjacent || old.wall || old.wall_contact || old.join_previous || old.close_loop ||
+        if(old.solid_role<1 || old.solid_role>3 || !old.adjacent || old.wall || old.wall_contact || old.join_previous || old.close_loop ||
            !std::isfinite(old.source_width) || old.source_width<c.layer_height || old.source_width>c.bead_width) continue;
         bool finite=true;
         for(double n:{old.start[0],old.start[1],old.end[0],old.end[1]}) finite=finite && std::isfinite(n);
@@ -151,17 +151,20 @@ CouponResult make_coupon_layers(const Machine& machine,const CouponConfig& c,con
     need(c.x_min<c.x_max && c.y_min<c.y_max,"invalid coupon bounds");
     need(c.rows>=2 && c.rows<=100 && c.layers>=1 && c.layers<=100,"invalid coupon row/layer count");
     need(layers.size()==size_t(c.layers),"source layer count differs from schedule");
+    size_t source_layer=0;
     for(const auto& tracks:layers) {
+        ++source_layer;
         need(!tracks.empty() && tracks.size()<=100,"invalid source track count");
         for(const auto& track:tracks) {
             need(std::isfinite(track.volume_scale) && track.volume_scale>0 && track.volume_scale<=1,
                  "invalid source flow scale");
-            need(track.solid_role>=0 && track.solid_role<=2 && std::isfinite(track.source_width),"invalid solid source metadata");
-            if(track.solid_role) need(c.layers<=2 && c.curvature_x==0 && c.curvature_y==0 && track.adjacent &&
+            need(track.solid_role>=0 && track.solid_role<=3 && std::isfinite(track.source_width),"invalid solid source metadata");
+            if(track.solid_role) need(c.layers<=3 && c.curvature_x==0 && c.curvature_y==0 && track.adjacent &&
                 !track.wall && !track.wall_contact && !track.join_previous && !track.close_loop &&
                 track.source_width>=c.layer_height && track.source_width<=c.bead_width,
-                "solid source requires at most two bounded planar layers");
+                "solid source requires at most three bounded planar layers");
             else need(track.source_width==0,"unbound source width");
+            if(track.solid_role==3) need(c.layers==3 && source_layer==2,"full-density internal role requires the middle of three layers");
             for(const auto& p:{track.start,track.end})
                 need(std::isfinite(p[0]) && std::isfinite(p[1]) && p[0]>=c.x_min && p[0]<=c.x_max &&
                      p[1]>=c.y_min && p[1]<=c.y_max,"source track outside coupon domain");

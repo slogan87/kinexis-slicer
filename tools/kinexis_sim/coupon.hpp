@@ -35,7 +35,7 @@ struct CouponTrack {
     // A completed rectangular wall, or an independent infill leg contacting it.
     bool wall=false,wall_contact=false;
     bool adjacent=false;
-    int solid_role=0; // 1: native solid infill, 2: native top solid infill.
+    int solid_role=0; // 1: solid, 2: top solid, 3: native 100%-density internal infill.
     double source_width=0;
 };
 using CouponLayers=std::vector<std::vector<CouponTrack>>;

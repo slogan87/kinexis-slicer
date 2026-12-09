@@ -169,12 +169,13 @@ MaterialResult check_material(const CouponConfig& c,const CouponResult& motion,d
         }
         need(b.fill_id>=0 && b.wall_path_id>=0,where+"negative wall-contact metadata");
         need(!b.adjacent || b.fill_id>0,where+"unbound adjacent contact marker");
-        need(b.solid_role>=0 && b.solid_role<=2 && std::isfinite(b.source_width),where+"invalid solid role or width");
+        need(b.solid_role>=0 && b.solid_role<=3 && std::isfinite(b.source_width),where+"invalid solid role or width");
         if(b.solid_role) {
-            need(c.layers<=2 && c.curvature_x==0 && c.curvature_y==0 && b.layer>=1 && b.layer<=c.layers && b.adjacent &&
+            need(c.layers<=3 && c.curvature_x==0 && c.curvature_y==0 && b.layer>=1 && b.layer<=c.layers && b.adjacent &&
                  b.fill_id>0 && b.wall_path_id==0 && b.path_id==0 && b.source_width>=c.layer_height && b.source_width<=c.bead_width,
-                 where+"solid contact requires at most two bounded planar layers");
+                 where+"solid contact requires at most three bounded planar layers");
         } else need(b.source_width==0,where+"unbound source width");
+        if(b.solid_role==3) need(c.layers==3 && b.layer==2,where+"full-density internal role requires the middle of three layers");
         if(b.fill_id!=previous_marker && b.fill_id>0)
             need(used_fill_markers.insert(b.fill_id).second,where+"wall endpoint contact cannot be reacquired");
         previous_marker=b.fill_id;

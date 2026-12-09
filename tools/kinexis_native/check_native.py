@@ -678,6 +678,110 @@ class NativeInfill(unittest.TestCase):
             self.assertNotEqual(result.returncode,0)
             self.assertEqual(result.stdout,'')
 
+    def test_native_three_layer_full_density_and_csv(self):
+        f32=lambda value: struct.unpack('<f',struct.pack('<f',value))[0]
+        h=f32(0.2)
+        with tempfile.TemporaryDirectory() as folder:
+            points,faces=box()
+            source=Path(folder)/'three-layer plate.stl'
+            original=binary_stl([(x*0.4,y*0.5,z/8) for x,y,z in points],faces)
+            source.write_bytes(original)
+            for number,mode in enumerate((('--object-solid-volume',),('--stl',str(source),'--solid-volume'))):
+                with self.subTest(mode=mode):
+                    output=Path(folder)/('solid-volume-'+str(number)+'.csv')
+                    result=self.run_case(FIXTURES/'solid-volume-coupon.cfg',(*mode,'--csv',str(output)))
+                    self.assertEqual(result.returncode,0,result.stderr)
+                    report=json.loads(result.stdout)
+                    self.assertTrue(report['solid_volume_profile'])
+                    self.assertTrue(report['solid_strip_centerline_support_checked'])
+                    self.assertFalse(report['physical_bead_support_validated'])
+                    self.assertFalse(report['printer_safe'])
+                    self.assertEqual(report['layers'],3)
+                    self.assertEqual(report['material_tracks'],57)
+                    self.assertEqual(report['solid_strip_support_checks'],34)
+                    self.assertAlmostEqual(report['solid_support_contraction_mm'],0.004002)
+                    paths=report['source_layers']
+                    self.assertEqual([len(layer) for layer in paths],[23,11,23])
+                    for layer,role in zip(paths,(1,3,2)):
+                        self.assertTrue(all(path[10]==role for path in layer))
+                        self.assertTrue(all(not path[5] and not path[6] for path in layer))
+                    # Independent complete-rectangle coverage for the fixture's
+                    # alternating vertical/horizontal/vertical layer layouts.
+                    e=0.004002
+                    for index in (1,2):
+                        old=paths[index-1]; new=paths[index]
+                        along=1 if index==1 else 0; normal=1-along
+                        strips=sorted((path[normal]-path[11]/2+e,path[normal]+path[11]/2-e) for path in old)
+                        for a,b in zip(strips,strips[1:]): self.assertLessEqual(b[0],a[1])
+                        lo=max(min(path[along],path[along+2])+e for path in old)
+                        hi=min(max(path[along],path[along+2])-e for path in old)
+                        for path in new:
+                            for point in (path[:2],path[2:4]):
+                                self.assertGreaterEqual(point[normal],strips[0][0]); self.assertLessEqual(point[normal],strips[-1][1])
+                                self.assertGreaterEqual(point[along],lo); self.assertLessEqual(point[along],hi)
+                    with output.open(newline='') as stream:
+                        rows=[{k:v if k=='kind' else float(v) for k,v in row.items()} for row in csv.DictReader(stream)]
+                    self.assertEqual(len(rows),report['samples'])
+                    roles={1:1,2:3,3:2}; layers=set(); total=0; last_layer=1
+                    for a,b in zip(rows,rows[1:]):
+                        dt=b['time']-a['time']; self.assertGreater(dt,0)
+                        for key,limit in [('world_x',100),('world_y',100),('world_z',30),('axis_U',10),('axis_V',10),('axis_W',10),('e',25)]:
+                            self.assertLessEqual(abs(b[key]-a[key])/dt,limit+1e-8)
+                        if b['fill_id']:
+                            k=int(b['layer'])
+                            self.assertGreaterEqual(k,last_layer); last_layer=k
+                            self.assertEqual(b['solid_role'],roles[k])
+                        if b['kind']!='extrusion': continue
+                        k=int(b['layer']); layers.add(k)
+                        self.assertAlmostEqual(b['z'],2+k*0.2)
+                        self.assertAlmostEqual(b['world_z'],b['z']+5)
+                        self.assertLessEqual(b['source_width'],0.42)
+                        if k==2: self.assertAlmostEqual(b['source_width'],0.38,places=6)
+                        length=math.hypot(b['x']-a['x'],b['y']-a['y'])
+                        area=f32(b['source_width']*h-(1-math.pi/4)*h*h)
+                        dose=(b['e']-a['e'])*math.pi*1.75**2/4
+                        self.assertAlmostEqual(dose,area*length,delta=1e-8)
+                        self.assertLessEqual(length,0.105+1e-9)
+                        total+=dose
+                    self.assertEqual(layers,{1,2,3})
+                    self.assertAlmostEqual(report['volume_mm3'],total,delta=1e-7)
+            self.assertEqual(source.read_bytes(),original)
+
+    def test_full_density_rejects_unsupported_schedules_and_uncertainty(self):
+        original=(FIXTURES/'solid-volume-coupon.cfg').read_text()
+        for old,new,message in [('layers 3','layers 4','exactly three'),('layers 3','layers 2','exactly three'),
+                                ('surface 0 0','surface 0.005 0','exactly three'),
+                                ('position_tolerance 0.002','position_tolerance 0.005','strip support')]:
+            with self.subTest(new=new),tempfile.TemporaryDirectory() as folder:
+                config=Path(folder)/'solid-volume.cfg'; config.write_text(original.replace(old,new))
+                output=Path(folder)/'rejected.csv'
+                result=self.run_case(config,('--object-solid-volume','--csv',str(output)))
+                self.assertNotEqual(result.returncode,0)
+                self.assertIn(message,result.stderr)
+                self.assertEqual(result.stdout,''); self.assertFalse(output.exists())
+
+    def test_adaptive_internal_multipaths_reject_without_filtering(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for existing in (False,True):
+                output=Path(folder)/('adaptive-'+str(existing)+'.csv')
+                if existing: output.write_bytes(b'preserve existing review')
+                result=self.run_case(FIXTURES/'solid-volume-coupon.cfg',('--object-solid-adaptive','--csv',str(output)))
+                self.assertNotEqual(result.returncode,0)
+                self.assertIn('variable-width/multi-path',result.stderr)
+                self.assertIn('layer 2',result.stderr)
+                self.assertLess(len(result.stderr),2000)
+                self.assertEqual(result.stdout,'')
+                if existing: self.assertEqual(output.read_bytes(),b'preserve existing review')
+                else: self.assertFalse(output.exists())
+
+    def test_invalid_solid_volume_modifiers(self):
+        for extra in (('--solid-volume',),('--object-solid-volume','--solid'),('--object-solid-volume','--solid-stack'),
+                      ('--object-solid-volume','--dense'),('--object-solid-volume','--outline'),
+                      ('--object-solid-volume','--joined-infill')):
+            result=self.run_case(FIXTURES/'solid-volume-coupon.cfg',extra)
+            self.assertNotEqual(result.returncode,0)
+            self.assertEqual(result.stdout,'')
+
     def test_first_interface_failure_rejects(self):
         with tempfile.TemporaryDirectory() as folder:
             fit=Path(folder)/'fit.cfg'

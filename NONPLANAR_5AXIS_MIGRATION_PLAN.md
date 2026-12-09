@@ -672,3 +672,39 @@ upper-bead coverage, physical bonding or load support. Longer internal-solid
 stacks, connected patterns, solid/sparse boundaries, walls and curved solid
 layers remain open. Next is internal solid patterns and longer bounded stacks;
 hardware order remains software first, Duet next and Klipper last.
+
+## 2026-12-09: three-layer requested-full-density interior
+
+Added `--object-solid-volume` and imported-STL `--solid-volume` for exactly three
+planar layers. Native bottom/interior/top collections contain 23/11/23 independent
+lines: 57 tracks and 4,640 samples. All source points, directions, widths, order
+and native extrusion are retained. The profile requests 100% rectilinear interior
+infill with 0.38 mm width and zero anchors; the native interior remains classified
+as InternalInfill, represented distinctly by protocol role 3 between roles 1/2.
+The bridge verifies the requested region density and restricts role 3 to layer 2.
+This is not a physical density or void-free coverage certificate.
+
+The same contracted-strip support criterion now checks both upper layers against
+the immediately preceding completed material. The fixture's 0.002 mm numerical
+position budget gives 0.004002 mm contraction. Increasing it to 0.005 mm creates
+middle-layer gaps and rejects. Replay cannot borrow older bottom-layer support
+when the middle is missing or insufficient. Existing dose, body/history, source
+width-envelope and substrate-fit checks stay mandatory; no contact exception is
+added. Numerical budgets remain virtual assumptions, not measured calibration.
+
+Source inspection found that forcing native solid-infill-every-layer instead
+selects adaptive Ensuring MultiPaths with variable-width parts and connectors.
+These remain explicitly unsupported. The `--object-solid-adaptive` regression
+control rejects the whole entity at layer 2 with bounded diagnostics, without
+filtering parts or producing checked motion. Existing review files are preserved.
+This increment establishes the three-layer full-density preset; it does not claim
+adaptive internal-solid connector support.
+
+All eleven core groups, thirty-three native cases and 113 material checks pass
+locally, including role provenance, native dose/timing, uncertainty, missing-middle
+support and adaptive rejection. Fresh-substrate integration covers twenty native/
+imported profiles. The previous full Windows baseline for a7d83b6fe passed; current
+CI is tracked separately. Checked volume CSV/JSON and the foundation patch are
+refreshed. Next is bounded adaptive variable-width MultiPath/connector support;
+curved layers and physical bonding remain open. Duet still follows software,
+with Klipper last.
