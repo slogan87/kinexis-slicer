@@ -16,6 +16,82 @@ non-planar) and the S³-Slicer paper (support-reducing non-planar).
 
 ---
 
+## Current implementation checklist (2026-12-10)
+
+This is the working todo list for the PrusaSlicer port. Use it instead of the
+historical Rust roadmap or the dated acceptance snapshots below. Update these
+boxes as work is verified; retain the dated entries as evidence and history.
+A completed diagnostic fixture does not mean the general production feature is
+complete. Validation order remains **software → Duet/RRF → Klipper**.
+
+### Completed software foundations
+
+- [x] Build the Windows PrusaSlicer application and native tests; establish CI.
+- [x] Implement virtual three-actuator bed kinematics, limits and motion checks.
+- [x] Preserve disabled/zero-tilt planar replay byte-for-byte on fixed fixtures.
+- [x] Generate and check a gradual planar-to-curved height-map coupon, including
+      flow, spacing, travel, scene/history collision and substrate-fit checks.
+- [x] Feed bounded native sliced-object and binary-STL paths into the diagnostics,
+      preserving source coordinates, roles, order, widths and native extrusion.
+- [x] Validate bounded wall/infill and dense-raster contact profiles.
+- [x] Validate planar one-/two-layer solid profiles and a three-layer
+      requested-100%-density profile with preceding-layer strip support.
+- [x] Validate adaptive MultiPath geometry: all three native parts and 25 segments,
+      including width changes and connectors. **Adaptive motion is still blocked.**
+- [x] Export checked diagnostic CSV for supported profiles; preserve existing files
+      and reject invalid jobs. This is not production firmware G-code.
+
+### Next: finish bounded adaptive-path validation
+
+- [ ] Carry native part, width, flow, path and leg identities through generated
+      motion and replay, preserving every segment and continuous joins.
+- [ ] Check every adaptive segment against the immediately preceding completed
+      layer. Allow only qualifying completed lanes to support the next layer.
+- [ ] Validate local connector and neighboring-lane contact against material
+      deposited so far; keep unrelated/non-neighbor material collision checks.
+- [ ] Reject broken or reused identities, missing/future support, invalid
+      landing/departure, excessive uncertainty and unsafe contact.
+- [ ] Enable adaptive checked CSV only after those gates pass. Verify native and
+      imported fixtures, per-part dose/timing, continuity and no partial output.
+- [ ] Run the core/native regressions and fresh-substrate integration; record
+      checked artifacts and CI evidence for the completed feature.
+
+### Then: expand software coverage and integrate the product
+
+- [ ] Extend beyond the bounded coupons: longer solid stacks, connected patterns,
+      solid/sparse boundaries, walls, holes and general model geometry, with
+      explicit support and contact acceptance tests for each extension.
+- [ ] Integrate deformation/height-map planning with the production PrusaSlicer
+      pipeline, including mesh pre-deformation, curved paths and native flow.
+- [ ] Extend collision/reachability checks to the supported production geometry
+      and complete machine/tool/fixture model, including all travel/transitions.
+- [ ] Integrate the per-point kinematic transform and firmware output with
+      `GCodeWriter`; prove disabled/zero-tilt equivalence through that actual path.
+- [ ] Add persistent machine/field settings, curved-path and tilt preview, and
+      actionable validation errors in the native GUI.
+- [ ] Complete interactive GUI import/slice/preview/export verification and
+      repeatable desktop packaging/release checks.
+- [ ] Generalize deformation fields and consider native curved-surface slicing
+      after the height-map production path is validated.
+
+### Duet/RRF commissioning, then later firmware targets
+
+- [ ] When the machine is built, measure the actual actuator/linkage geometry,
+      axis names/signs, pivot, tool dimensions, travel and tilt/rate limits.
+- [ ] Implement and validate Duet/RRF axis mapping, configuration, homing,
+      coordinated motion and startup/shutdown behavior against that machine.
+- [ ] Commission with controlled dry runs, then validate physical registration,
+      bead dimensions, bonding/support and planar-to-curved print coupons.
+- [ ] Reconcile measured errors with software budgets before claiming hardware
+      acceptance; retain `printer_safe: false` for current diagnostics.
+- [ ] Add Klipper only after the software and Duet/RRF milestones.
+
+Maintenance throughout: preserve upstream compatibility and current review
+artifacts, keep build storage tidy, remove task containers, and delete task
+branches only after their merge is verified.
+
+---
+
 ## 0. The core idea (read this first)
 
 ### Execution status (2026-11-24)
@@ -39,7 +115,9 @@ is currently unused. Reachability checks and negative-Z/non-finite detection
 do not prove collision freedom. Rust export currently writes detected dangerous
 moves with a warning, so that behavior must not become the fork's acceptance rule.
 
-Acceptance gates, in dependency order:
+Original acceptance snapshot (2026-11-24); use the current checklist above for
+today's priorities. These broad gates include physical/product work that remains
+open even where a bounded diagnostic now passes:
 
 - [x] Locate the existing fork and identify its baseline revision.
 - [ ] Phase 0: reproduce a Windows dependency build, app build, tests, and launch;
@@ -345,7 +423,7 @@ the spec and gets reimplemented in C++:
 | Kinematics: 3-point bed, trunnion, tilting head + tool-length comp | **Port** → Phase 1 kinematics module. |
 | Nozzle-collision & reachability checks | **Port** → Phase 3. |
 | Machine-profile modeling, feasibility warnings | **Port** → Phase 3/5. |
-| Firmware-aware output (RRF/Marlin/Klipper/LinuxCNC) | **Port/adapt** → Phase 1 post-processors (lead with Klipper). |
+| Firmware-aware output (RRF/Marlin/Klipper/LinuxCNC) | **Port/adapt** → Phase 1 post-processors (Duet/RRF first; Klipper last). |
 
 Treat the Kinexis repo as the **reference design + test cases** for the port.
 
@@ -363,7 +441,11 @@ Treat the Kinexis repo as the **reference design + test cases** for the port.
   validation must wait for the Duet/RRF machine to be built and commissioned;
   Klipper is a later target, not a prerequisite.
 
-## 5. Immediate next steps
+## 5. Original implementation sequence (historical)
+
+For current tasks and completion status, use the
+[current implementation checklist](#current-implementation-checklist-2026-12-10).
+The sequence below records the initial plan, not the present backlog.
 1. Use the existing Kinexis PrusaSlicer fork and get it building locally + in CI (Phase 0).
 2. Stand up the kinematics + 5-axis `GCodeWriter` and prove the zero-tilt
    round-trip (Phase 1) — this de-risks everything downstream.
