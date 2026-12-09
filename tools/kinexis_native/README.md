@@ -412,8 +412,24 @@ the distinct role 3, width, layer and native dose provenance.
 
 Forcing native `solid_infill_every_layers=1` instead invokes adaptive Ensuring
 internal-solid geometry. The regression control `--object-solid-adaptive` rejects
-the resulting variable-width MultiPath at layer 2, including bounded part/width
-diagnostics. It emits no success/motion output and preserves existing files.
+the resulting variable-width MultiPath at layer 2. Before rejecting, it now
+extracts every native segment with its original width, flow and part index and
+checks bounded chain geometry. The current fixture passes this gate with three
+parts and 25 segments (13 raster lanes and 12 connectors). Diagnostics distinguish
+this geometry result from the pending chronological contact check. It emits no
+success/motion output and preserves existing files.
 Unsupported polyline connectors likewise reject with bounded vertex diagnostics;
 they are never discarded to make this profile pass. Adaptive variable-width
 connectors, longer stacks, solid walls and curved solids remain future work.
+
+`tools/kinexis_sim/adaptive.cpp` accepts only a three-layer planar middle solid
+chain with 3–100 segments, monotonically ordered native parts, exact continuity,
+constant width/flow within each part and turns of at most 120 degrees. Long lanes
+must share an axis and progress monotonically; intervening connector arc length
+is bounded by the full configured bead width. Native widths must lie between
+90% and 100% of that envelope and match native flow. Non-adjacent centerline
+intersections reject. The returned local/neighbor contact matrix identifies
+candidates only: it does not exempt any material cell or establish support,
+clearance, physical bonding or printer safety. Motion generation explicitly
+rejects the new adaptive provenance field until replay can validate those
+contacts against material deposited so far. No new export mode is enabled.

@@ -1,5 +1,6 @@
 #include "object_source.hpp"
 #include "stl_source.hpp"
+#include "adaptive.hpp"
 #include "libslic3r/Print.hpp"
 #include "libslic3r/Layer.hpp"
 #include "libslic3r/LayerRegion.hpp"
@@ -86,6 +87,32 @@ kinexis::CouponLayers object_layers(const kinexis::CouponConfig& c,bool perimete
             const auto* loop=dynamic_cast<const ExtrusionLoop*>(&entity);
             const auto* path=dynamic_cast<const ExtrusionPath*>(&entity);
             if(const auto* multi=dynamic_cast<const ExtrusionMultiPath*>(&entity)) {
+                if(adaptive && k==2) {
+                    require(!multi->paths.empty() && multi->paths.size()<=100,"adaptive native part budget exceeded");
+                    std::vector<kinexis::CouponTrack> chain;
+                    for(size_t part=0;part<multi->paths.size();++part) {
+                        const auto& native=multi->paths[part];
+                        require(native.role()==ExtrusionRole::SolidInfill && !native.role().is_bridge() && close(native.height(),c.layer_height),
+                                "adaptive native role/height is unsupported");
+                        require(native.polyline.points.size()>=2 && native.polyline.points.size()<=101,
+                                "adaptive native vertex budget exceeded");
+                        for(size_t point=1;point<native.polyline.points.size();++point) {
+                            require(chain.size()<100,"adaptive native segment budget exceeded");
+                            const auto a=native.polyline.points[point-1]+object.center_offset();
+                            const auto b=native.polyline.points[point]+object.center_offset();
+                            chain.push_back({{unscale<double>(a.x()),unscale<double>(a.y())},
+                                             {unscale<double>(b.x()),unscale<double>(b.y())},
+                                             native.mm3_per_mm()/(c.bead_width*c.layer_height),!chain.empty(),
+                                             false,false,false,false,1,native.width(),int(part+1)});
+                        }
+                    }
+                    kinexis::check_adaptive_chain(c,chain);
+                    std::ostringstream message;
+                    message<<"native variable-width/multi-path motion is unsupported at layer 2: geometry checked ("
+                           <<multi->paths.size()<<" parts, "<<chain.size()
+                           <<" segments); chronological adaptive contact validation is pending";
+                    throw std::invalid_argument(message.str());
+                }
                 std::ostringstream message;
                 message<<"native variable-width/multi-path entity is unsupported at layer "<<k<<" ("<<multi->paths.size()<<" parts)";
                 for(size_t j=0;j<std::min(size_t(3),multi->paths.size());++j)

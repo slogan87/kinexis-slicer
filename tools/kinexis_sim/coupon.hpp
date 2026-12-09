@@ -37,6 +37,9 @@ struct CouponTrack {
     bool adjacent=false;
     int solid_role=0; // 1: solid, 2: top solid, 3: native 100%-density internal infill.
     double source_width=0;
+    // Native MultiPath provenance for geometry inspection; motion rejects it
+    // until chronological adaptive contact validation is implemented.
+    int adaptive_part=0;
 };
 using CouponLayers=std::vector<std::vector<CouponTrack>>;
 // Full centerline coverage by contracted native-width planar strips; no end caps.

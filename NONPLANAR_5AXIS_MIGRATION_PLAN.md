@@ -708,3 +708,27 @@ CI is tracked separately. Checked volume CSV/JSON and the foundation patch are
 refreshed. Next is bounded adaptive variable-width MultiPath/connector support;
 curved layers and physical bonding remain open. Duet still follows software,
 with Klipper last.
+
+## 2026-12-09: adaptive native chain geometry gate
+
+The adaptive control now extracts and validates all three native MultiPath parts
+and all 25 segments without changing widths, flow, endpoints or order. A bounded
+geometry module checks part continuity, monotone raster lanes, short diagonal/
+perpendicular connectors, turns, flow consistency and self-intersections. The
+native fixture's 13 long lanes and 12 short connectors pass. The narrow edge-row
+spacing is modeled explicitly rather than forced into the independent-raster
+pitch rule. Contact candidates are restricted to local continuation and adjacent
+rows; future/self/non-neighbor entries receive no blanket permission.
+
+Motion/export remains blocked: geometry alone cannot authorize nozzle contact
+with previously deposited material. The planner explicitly rejects adaptive
+provenance, and native extraction reports the successful geometry check followed
+by the pending chronological validation. Existing output files are preserved.
+Next: replay each completed adaptive leg with its native part/width/flow identity,
+check preceding-layer support, then authorize only bounded local/neighbor contact
+against actual historical cells. Only after that may adaptive checked CSV output
+be enabled. This increment does not claim adaptive motion or physical readiness.
+
+Local validation: twelve core CTest groups pass, including 384 adaptive geometry
+checks; all 33 native cases pass. Previous commit a5c616eb3 passed both simulation
+and full Windows baseline CI. Adaptive motion is still intentionally blocked.

@@ -768,6 +768,8 @@ class NativeInfill(unittest.TestCase):
                 result=self.run_case(FIXTURES/'solid-volume-coupon.cfg',('--object-solid-adaptive','--csv',str(output)))
                 self.assertNotEqual(result.returncode,0)
                 self.assertIn('variable-width/multi-path',result.stderr)
+                self.assertIn('geometry checked (3 parts, 25 segments)',result.stderr)
+                self.assertIn('chronological adaptive contact validation is pending',result.stderr)
                 self.assertIn('layer 2',result.stderr)
                 self.assertLess(len(result.stderr),2000)
                 self.assertEqual(result.stdout,'')

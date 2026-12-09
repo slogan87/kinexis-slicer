@@ -156,6 +156,7 @@ CouponResult make_coupon_layers(const Machine& machine,const CouponConfig& c,con
         ++source_layer;
         need(!tracks.empty() && tracks.size()<=100,"invalid source track count");
         for(const auto& track:tracks) {
+            need(track.adaptive_part==0,"adaptive chain motion awaits chronological contact validation");
             need(std::isfinite(track.volume_scale) && track.volume_scale>0 && track.volume_scale<=1,
                  "invalid source flow scale");
             need(track.solid_role>=0 && track.solid_role<=3 && std::isfinite(track.source_width),"invalid solid source metadata");
