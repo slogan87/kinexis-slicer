@@ -29,7 +29,8 @@ void finite(const Bounds& b) {
                                b.minimum[j]<=b.maximum[j],"invalid material interval bound");
 }
 }
-MaterialResult check_material(const CouponConfig& c,const CouponResult& motion,double radius,double margin,size_t budget) {
+static MaterialResult material_impl(const CouponConfig& c,const CouponResult& motion,double radius,double margin,size_t budget,
+                                   const MaterialContinuation* prior) {
     for(double n:{c.curvature_x,c.curvature_y,c.layer_height,c.bead_width,c.filament_diameter,
                   c.substrate_thickness,c.bed_lift,radius,margin}) need(std::isfinite(n),"non-finite material parameter");
     need(c.curvature_x>=0 && c.curvature_y>=0 && c.layer_height>0 && c.bead_width>0 &&
@@ -42,6 +43,7 @@ MaterialResult check_material(const CouponConfig& c,const CouponResult& motion,d
         need(frame.source.adaptive_part==0 && frame.source.adaptive_segment==0,
              "adaptive material replay awaits chronological contact validation");
     MaterialResult result;
+    if(prior) {result.work=prior->work;result.deposited_material=prior->cells;result.completed_solid_lanes=prior->completed;}
     auto spend=[&] {need(result.work<budget,"material work budget exhausted"); ++result.work;};
     std::vector<Cell> history;
     std::vector<size_t> seen;
@@ -93,6 +95,25 @@ MaterialResult check_material(const CouponConfig& c,const CouponResult& motion,d
     bool wall_role=false;
     Vec3 leg_start{};
     std::vector<WallLeg> wall_legs;
+    if(prior) {
+        need(c.layers==3 && c.curvature_x==0 && c.curvature_y==0 && prior->cells.size()<=100000 &&
+             prior->completed.size()<=200 && std::isfinite(prior->retraction_debt) && prior->retraction_debt>=0,
+             "invalid planar material continuation");
+        debt=prior->retraction_debt;
+        for(const auto& cell:prior->cells) {
+            need(cell.layer>=1 && cell.layer<3,"continuation contains future material");
+            Bounds box{cell.minimum,cell.maximum};finite(box);
+            size_t id=history.size();history.push_back({box,0,0,0});seen.push_back(0);
+            bins(box,[&](const auto& key) {grid[key].push_back(id);});
+        }
+        for(const auto& lane:prior->completed) {
+            need(lane.layer>=1 && lane.layer<3 && std::isfinite(lane.completed_time) &&
+                 lane.completed_time<=motion.frames.front().source.time,"continuation contains future support");
+            need(completed_solid[lane.layer].size()<100,"continuation support lane budget exhausted");
+            completed_solid[lane.layer].push_back(lane.source);
+            if(lane.fill_id>0) need(used_fill_markers.insert(lane.fill_id).second,"continuation reused fill identity");
+        }
+    }
     // Discover complete straight runs before considering any landing contact.
     // No future wall is authorized here; walls enter the registry only on closure.
     for(size_t i=1;i<motion.frames.size();++i) {
@@ -143,6 +164,7 @@ MaterialResult check_material(const CouponConfig& c,const CouponResult& motion,d
     for(size_t i=0;i<motion.frames.size();++i) {
         spend(); ++result.intervals_checked;
         const auto& a=motion.frames[i?i-1:0].source; const auto& b=motion.frames[i].source;
+        if(prior) need(b.layer==3,"solid continuation must stay in top layer");
         std::string where="material interval "+std::to_string(i)+": ";
         for(const auto* sample:{&a,&b}) {
             for(double n:sample->tip) need(std::isfinite(n),where+"non-finite tip");
@@ -395,7 +417,7 @@ MaterialResult check_material(const CouponConfig& c,const CouponResult& motion,d
                     std::min(start[along],finish[along]),std::max(start[along],finish[along]));
                 return near_joint(tip,projection) && near_joint(old.box,projection);
             };
-            if(active_fill && active_fill->adjacent && active_fill->neighbor==old.track &&
+            if(active_fill && active_fill->adjacent && active_fill->neighbor>0 && active_fill->neighbor==old.track &&
                near_parallel(active_fill->neighbor_start,active_fill->neighbor_finish)) {
                 ++result.permitted_contact_pairs; ++result.permitted_adjacent_pairs; continue;
             }
@@ -432,5 +454,12 @@ MaterialResult check_material(const CouponConfig& c,const CouponResult& motion,d
     if(in_track) finish_leg(motion.frames.back().source.tip,true);
     result.retraction_debt=debt;
     return result;
+}
+MaterialResult check_material(const CouponConfig& c,const CouponResult& motion,double radius,double margin,size_t budget) {
+    return material_impl(c,motion,radius,margin,budget,nullptr);
+}
+MaterialResult detail::check_material_continuation(const CouponConfig& c,const CouponResult& motion,double radius,double margin,
+                                                 size_t budget,const MaterialContinuation& prior) {
+    return material_impl(c,motion,radius,margin,budget,&prior);
 }
 }

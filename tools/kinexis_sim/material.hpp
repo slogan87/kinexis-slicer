@@ -6,10 +6,19 @@ struct CompletedSolidLane {
     CouponTrack source;
     int layer=0,fill_id=0;
     double completed_time=0;
+    int adaptive_part=0,adaptive_segment=0,path_id=0,leg_id=0;
 };
 struct DepositedMaterialCell {
     Vec3 minimum,maximum;
     int layer=0;
+};
+// Internal continuation state from a successfully checked predecessor. Public
+// adaptive orchestration revalidates that predecessor before using this state.
+struct MaterialContinuation {
+    std::vector<DepositedMaterialCell> cells;
+    std::vector<CompletedSolidLane> completed;
+    size_t work=0;
+    double retraction_debt=0;
 };
 struct MaterialResult {
     size_t intervals_checked=0, deposited_cells=0, tracks=0;
@@ -30,4 +39,8 @@ struct MaterialResult {
 MaterialResult check_material(const CouponConfig& coupon,const CouponResult& motion,
                               double tip_radius,double separation_margin,
                               size_t work_budget=2000000);
+namespace detail {
+MaterialResult check_material_continuation(const CouponConfig& coupon,const CouponResult& motion,
+    double tip_radius,double separation_margin,size_t work_budget,const MaterialContinuation& prior);
+}
 }

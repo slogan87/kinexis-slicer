@@ -834,6 +834,38 @@ class NativeInfill(unittest.TestCase):
             self.assertIn('nonlocal or non-neighbor',result.stderr)
             self.assertNotEqual(self.run_case(FIXTURES/'solid-volume-coupon.cfg',('--adaptive-check',)).returncode,0)
 
+    def test_native_and_imported_adaptive_top_deposition(self):
+        with tempfile.TemporaryDirectory() as folder:
+            points,faces=box();source=Path(folder)/'adaptive-top.stl'
+            original=binary_stl([(x*.4,y*.5,z/8) for x,y,z in points],faces);source.write_bytes(original)
+            for flags in (['--object-adaptive-check'],['--stl',str(source),'--adaptive-check']):
+                result=subprocess.run([EXE,str(FIXTURES/'virtual-bed.machine'),str(FIXTURES/'solid-volume-coupon.cfg'),
+                    str(FIXTURES/'adaptive-preflight.scene'),*flags,'--adaptive-top','--fit',str(FIXTURES/'substrate-fit.cfg'),
+                    str(FIXTURES/'substrate-flat-005.gcode')],capture_output=True,text=True,timeout=45)
+                self.assertEqual(result.returncode,0,result.stderr)
+                r=json.loads(result.stdout)
+                self.assertTrue(r['top_layer_deposited']);self.assertTrue(r['first_interface_fit_checked'])
+                self.assertEqual(r['top_support_replay_checks'],23);self.assertEqual(len(r['source_top']),23)
+                self.assertEqual(len(r['top_path_dose_mm3']),23)
+                self.assertGreater(r['top_deposition_intervals'],23);self.assertGreater(r['samples'],3579)
+                self.assertEqual(r['samples'],r['scene_intervals'])
+                for path,dose in zip(r['source_top'],r['top_path_dose_mm3']):
+                    x,y,u,v,width,flow=path
+                    self.assertAlmostEqual(flow,(width-(1-math.pi/4)*.2)/.42,places=6)
+                    self.assertAlmostEqual(dose,flow*.42*.2*math.hypot(u-x,v-y),places=8)
+                self.assertFalse(r['motion_csv_written']);self.assertFalse(r['firmware_exported']);self.assertFalse(r['printer_safe'])
+            self.assertEqual(source.read_bytes(),original)
+
+    def test_adaptive_top_requires_preflight_and_preserves_csv(self):
+        result=self.run_case(FIXTURES/'solid-volume-coupon.cfg',('--object-solid-volume','--adaptive-top'))
+        self.assertNotEqual(result.returncode,0);self.assertIn('requires adaptive preflight',result.stderr)
+        self.assertEqual(result.stdout,'')
+        with tempfile.TemporaryDirectory() as folder:
+            output=Path(folder)/'existing.csv';output.write_bytes(b'preserve top review')
+            result=self.run_case(FIXTURES/'solid-volume-coupon.cfg',('--object-adaptive-check','--adaptive-top','--csv',str(output)))
+            self.assertNotEqual(result.returncode,0);self.assertEqual(result.stdout,'')
+            self.assertEqual(output.read_bytes(),b'preserve top review')
+
     def test_invalid_solid_volume_modifiers(self):
         for extra in (('--solid-volume',),('--object-solid-volume','--solid'),('--object-solid-volume','--solid-stack'),
                       ('--object-solid-volume','--dense'),('--object-solid-volume','--outline'),

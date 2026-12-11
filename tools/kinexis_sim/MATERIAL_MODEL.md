@@ -16,8 +16,9 @@ upper segment, including short diagonals. Interval clipping checks the full
 connector interior, not just its endpoints. Only independent non-adaptive solid
 lower strips qualify. The native diagnostic supplies the immediately preceding
 extracted layer; this planning check does not establish that it was completed.
-Integrated adaptive support/contact and support supplied by completed adaptive
-lanes are still unimplemented, and adaptive material replay remains rejected.
+The generic material replay still rejects adaptive markers. The bounded adaptive
+checker supplies completed-lane continuation only after validating its own
+source, support, contact and departure gates.
 
 `MaterialResult.completed_solid_lanes` publishes independent solid support lanes
 only after the entire supplied history passes. Each entry retains its actual
@@ -71,6 +72,30 @@ the 0.2 mm overlap rejection is unchanged. This is a standalone supplied-sequenc
 gate, not an enabled native generator. Complete tool/fixture/body clearance,
 top-layer support from adaptive lanes, firmware output and physical calibration
 remain open. Samples are bounded before combining the phases.
+
+### Top deposition after a completed adaptive middle
+
+`check_adaptive_top` revalidates the actual middle sequence and constructs its
+continuation state internally; mutable cached support/contact results are not
+trusted. Long completed adaptive raster lanes retain native part/segment and
+path/leg provenance separately from their independent support-strip geometry.
+Short connectors never qualify as support. Top landing must begin at the actual
+staged predecessor's XYZ/pose/time/E, including its outstanding retraction debt.
+
+The top source/run contract checks every endpoint and run in order, original
+width/flow/role, monotone progression and globally fresh fill IDs. The existing
+solid checker then validates the suffix against the exact prior bead boxes,
+completed immediately preceding-layer strips and new top cells. No prior cell
+receives an adjacent-contact exception through an unbound neighbor identity.
+The E origin alone is removed for replay; actual global E remains continuous.
+Prior and suffix work share the configured material budget. Combined machine
+simulation and static scene validation cover the complete generated preflight.
+
+The native/imported `--adaptive-top` control retains the declared 0.1 mm virtual
+tip and deposits all 23 top paths. Borrowed bottom support, unfinished or mutated
+predecessors, altered source geometry/roles/width/dose, reused IDs, missing runs
+and exhausted budgets reject. This closes bounded three-layer software replay,
+not general adaptive geometry, calibrated hardware or printer firmware output.
 
 Imported native paths may carry a constant relative volume scale rho in (0,1].
 Dose and its integration bound scale by rho; collision envelopes retain full

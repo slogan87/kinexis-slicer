@@ -1,9 +1,8 @@
 name: Build osx asan
 
 on:
-  push:
-    branches:
-      - master
+  # KINEXIS: retain the inaccessible upstream sanitizer template for manual use.
+  # Fork-owned CI runs in kinexis-baseline.yml and kinexis-simulation.yml.
   workflow_dispatch:
 
 jobs:
