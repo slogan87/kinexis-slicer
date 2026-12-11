@@ -534,3 +534,31 @@ JSON adds `top_support_replay_checks`, `top_deposition_intervals`, `source_top`
 and `top_path_dose_mm3`. `top_layer_deposited` is true only for this checked
 software mode; CSV, firmware output and `printer_safe` remain false. The explicit
 0.1 mm tip fixture is unchanged, and the 0.2 mm tip remains a rejection control.
+
+
+## Checked adaptive diagnostic CSV
+
+For a complete three-layer job, add `--adaptive-top --csv NEW_FILE` to
+`--object-adaptive-check` or `--stl INPUT.stl --adaptive-check`, and supply
+`--fit FIT_CONFIG PLANAR_GCODE`. The explicit `adaptive-preflight.scene` uses a
+0.1 mm virtual tip. The 0.2 mm scene still rejects its unresolved connector
+contact; no default or contact policy is relaxed.
+
+Export occurs only after native source/dose validation, chronological support
+and contact replay through the top departure, machine limit/rate checks, static
+scene clearance and actual first-interface substrate fit pass. Middle-only
+preflight cannot export. All 5,171 samples are retained in order, including
+staging, landing, retraction, recovery, travel and departure. Adaptive CSV adds
+`adaptive_part` and `adaptive_segment` after the existing columns; these are
+zero for independent bottom/top paths. The existing non-adaptive CSV schema is
+unchanged. Coordinates are in mm, time in seconds, E in filament mm and angles
+in degrees, as in the existing diagnostic format.
+
+The writer exclusively creates a new path, preserving existing files even
+across competing processes, and removes its partial output on write failure.
+Rejected geometry, budgets, support, contact, scene or fit produce no CSV.
+JSON sets `motion_csv_written` only after successful export. `printer_safe` and
+`firmware_exported` remain false: this file is review data, not firmware G-code,
+a physical support/bonding certificate or production GCodeWriter integration.
+Earlier sections describe the progression of the gates; this complete-stack
+mode supersedes their CSV prohibition only under the requirements above.
