@@ -22,18 +22,26 @@ double coupon_fraction(const CouponConfig& c,int layer) {
     return std::min(1.0,double(layer-1)/(c.transition_layers-1));
 }
 bool solid_centerline_supported(const CouponConfig& c,const CouponTrack& upper,const std::vector<CouponTrack>& lower) {
+    if(upper.solid_role<1 || upper.solid_role>3 || !upper.adjacent || upper.wall || upper.wall_contact || upper.join_previous || upper.close_loop ||
+       upper.adaptive_part!=0 || upper.adaptive_segment!=0 ||
+       !std::isfinite(upper.source_width) || upper.source_width<c.layer_height || upper.source_width>c.bead_width ||
+       std::min(std::abs(upper.end[0]-upper.start[0]),std::abs(upper.end[1]-upper.start[1]))>2e-6) return false;
+    return planar_strip_centerline_supported(c,upper.start,upper.end,lower);
+}
+bool planar_strip_centerline_supported(const CouponConfig& c,const std::array<double,2>& start,
+                                      const std::array<double,2>& end,const std::vector<CouponTrack>& lower) {
     if(c.curvature_x!=0 || c.curvature_y!=0 || !std::isfinite(c.position_tolerance) || c.position_tolerance<=0 ||
        !std::isfinite(c.bead_width) || !std::isfinite(c.layer_height) || c.layer_height<=0 || c.bead_width<c.layer_height ||
-       upper.solid_role<1 || upper.solid_role>3 || !upper.adjacent || upper.wall || upper.wall_contact || upper.join_previous || upper.close_loop ||
-       !std::isfinite(upper.source_width) || upper.source_width<c.layer_height || upper.source_width>c.bead_width || lower.empty() || lower.size()>100) return false;
-    std::array<double,2> delta{upper.end[0]-upper.start[0],upper.end[1]-upper.start[1]};
-    for(double n:{upper.start[0],upper.start[1],upper.end[0],upper.end[1]}) if(!std::isfinite(n)) return false;
+       lower.empty() || lower.size()>100) return false;
+    std::array<double,2> delta{end[0]-start[0],end[1]-start[1]};
+    for(double n:{start[0],start[1],end[0],end[1]}) if(!std::isfinite(n)) return false;
     if(!std::isfinite(delta[0]) || !std::isfinite(delta[1])) return false;
-    if(std::min(std::abs(delta[0]),std::abs(delta[1]))>2e-6 || std::hypot(delta[0],delta[1])<=1e-8) return false;
+    if(std::hypot(delta[0],delta[1])<=1e-8) return false;
     const double contraction=2*c.position_tolerance+2e-6;
     std::vector<std::array<double,2>> intervals;
     for(const auto& old:lower) {
         if(old.solid_role<1 || old.solid_role>3 || !old.adjacent || old.wall || old.wall_contact || old.join_previous || old.close_loop ||
+           old.adaptive_part!=0 || old.adaptive_segment!=0 ||
            !std::isfinite(old.source_width) || old.source_width<c.layer_height || old.source_width>c.bead_width) continue;
         bool finite=true;
         for(double n:{old.start[0],old.start[1],old.end[0],old.end[1]}) finite=finite && std::isfinite(n);
@@ -52,9 +60,9 @@ bool solid_centerline_supported(const CouponConfig& c,const CouponTrack& upper,c
         bool intersects=half>0 && lo[0]<=hi[0] && lo[1]<=hi[1];
         for(double n:{lo[0],lo[1],hi[0],hi[1]}) intersects=intersects && std::isfinite(n);
         for(int j=0;j<2 && intersects;++j) {
-            if(std::abs(delta[j])<1e-15) intersects=upper.start[j]>=lo[j] && upper.start[j]<=hi[j];
+            if(std::abs(delta[j])<1e-15) intersects=start[j]>=lo[j] && start[j]<=hi[j];
             else {
-                double a=(lo[j]-upper.start[j])/delta[j],b=(hi[j]-upper.start[j])/delta[j];
+                double a=(lo[j]-start[j])/delta[j],b=(hi[j]-start[j])/delta[j];
                 begin=std::max(begin,std::min(a,b)); end=std::min(end,std::max(a,b));
                 intersects=begin<=end;
             }
@@ -156,7 +164,7 @@ CouponResult make_coupon_layers(const Machine& machine,const CouponConfig& c,con
         ++source_layer;
         need(!tracks.empty() && tracks.size()<=100,"invalid source track count");
         for(const auto& track:tracks) {
-            need(track.adaptive_part==0,"adaptive chain motion awaits chronological contact validation");
+            need(track.adaptive_part==0 && track.adaptive_segment==0,"adaptive chain motion awaits chronological contact validation");
             need(std::isfinite(track.volume_scale) && track.volume_scale>0 && track.volume_scale<=1,
                  "invalid source flow scale");
             need(track.solid_role>=0 && track.solid_role<=3 && std::isfinite(track.source_width),"invalid solid source metadata");

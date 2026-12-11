@@ -5,6 +5,73 @@ and closing seams, with bounded linear machine-axis interpolation. It is a virtu
 local-tangent bead model, not measured bead physics or a general mesh/infill
 collision engine. `printer_safe` remains false.
 
+Adaptive samples carry native part/segment identities, but are explicitly
+rejected by this checker pending chronological adaptive support/contact rules.
+The separate `check_adaptive_replay` source-fidelity gate checks deposition-only
+geometry, identities, native width/flow and per-interval dose; it grants no
+material-contact exception and does not enable adaptive motion or export.
+
+Adaptive source support uses the same contracted planar strip union for every
+upper segment, including short diagonals. Interval clipping checks the full
+connector interior, not just its endpoints. Only independent non-adaptive solid
+lower strips qualify. The native diagnostic supplies the immediately preceding
+extracted layer; this planning check does not establish that it was completed.
+Integrated adaptive support/contact and support supplied by completed adaptive
+lanes are still unimplemented, and adaptive material replay remains rejected.
+
+`MaterialResult.completed_solid_lanes` publishes independent solid support lanes
+only after the entire supplied history passes. Each entry retains its actual
+geometry, width/flow, layer, fill identity and completion time. Publication occurs
+on leaving deposition; even a full endpoint without a following departure is
+not a completed lane. Failed histories return no registry.
+
+`check_adaptive_completed_support` validates the adaptive deposition span against
+its source, replays the supplied prior history with `check_material`, and uses
+only completed immediately preceding-layer lanes. The history must end strictly
+before the adaptive anchor. Missing, unfinished, wrong-layer or future support,
+bad dose and exhausted material budgets reject. This standalone support gate
+does not authorize adaptive contact, connect landing/departure, validate machine
+rates or enable the native adaptive planner/export. Completed adaptive lanes
+still cannot support a top layer until their own contact replay is validated.
+
+`check_adaptive_contacts` adds a standalone deposition-span contact gate. Prior
+material is fully replayed, its conservative deposited boxes are retained, and
+completed preceding-layer support stays mandatory. Every adaptive interval is
+at most w/4 long. Its tip box uses the full configured numerical position budget;
+new bead boxes use the full width envelope and enter history only after checking.
+All prior candidates are checked within a shared work budget. Unrelated prior
+material receives no exception. Same-leg trailing contact uses the source-checked
+monotone run; older adaptive legs require a local/neighbor geometry candidate and
+both bounded boxes inside a 2w disk about the current projection onto that leg.
+No future/self leg or non-neighbor receives a blanket permission.
+
+The positive fixture uses a declared 0.1 mm virtual tip radius, 0.02 mm margin,
+0.002 mm position budget and 2,000 deposition intervals. The existing 0.2 mm tip
+model rejects an unresolved edge-connector overlap; its dimensions and acceptance
+policy are not changed. Controls reject unrelated same-layer deposition, two
+successive narrow rows bringing a non-neighbor into contact, coarse cells, excess
+uncertainty and exhausted budgets. This gate excludes landing/departure, tool-body
+clearance, machine rates and full-job/native integration. It enables no export.
+
+`check_adaptive_sequence` adds a bounded vertical landing and retract/lift
+departure around the deposition span. Landing starts at the actual staged prior
+tip/pose/E with fully recovered extrusion, descends at fixed XY/pose with no E
+change, and shares the deposition anchor exactly. Departure shares the final
+deposition sample, retracts the configured amount at its fixed endpoint, then
+lifts monotonically with unchanged E to the declared clearance. Zero-retract
+vertical lift is supported. Identity changes, lateral/pose motion, descending
+departure, moving/excess retraction, recovery during lift, missing clearance and
+phase discontinuities reject. Endpoint-local contact remains bounded; landing
+gets no prior-material exemption. All phases share the contact work budget.
+
+The combined prior-history/landing/deposition/departure source sequence also
+passes bed simulation, checking XYZ/actuator/E limits and rates under linear
+machine-axis interpolation. The positive fixture retains the 0.1 mm virtual tip;
+the 0.2 mm overlap rejection is unchanged. This is a standalone supplied-sequence
+gate, not an enabled native generator. Complete tool/fixture/body clearance,
+top-layer support from adaptive lanes, firmware output and physical calibration
+remain open. Samples are bounded before combining the phases.
+
 Imported native paths may carry a constant relative volume scale rho in (0,1].
 Dose and its integration bound scale by rho; collision envelopes retain full
 nominal width/depth. Metadata changes within a track reject. This preserves

@@ -38,6 +38,9 @@ MaterialResult check_material(const CouponConfig& c,const CouponResult& motion,d
     need(budget>0,"material work budget exhausted");
     need(!motion.frames.empty() && motion.frames.size()==motion.position_bounds.size(),"invalid material replay");
     need(close(motion.frames.front().source.extrusion,0),"material replay requires initial E=0");
+    for(const auto& frame:motion.frames)
+        need(frame.source.adaptive_part==0 && frame.source.adaptive_segment==0,
+             "adaptive material replay awaits chronological contact validation");
     MaterialResult result;
     auto spend=[&] {need(result.work<budget,"material work budget exhausted"); ++result.work;};
     std::vector<Cell> history;
@@ -165,6 +168,7 @@ MaterialResult check_material(const CouponConfig& c,const CouponResult& motion,d
                 completed_solid[a.layer].push_back({
                 {completed.start[0],completed.start[1]},{completed.finish[0],completed.finish[1]},completed.scale,
                 false,false,false,false,true,completed.solid_role,completed.width});
+                result.completed_solid_lanes.push_back({completed_solid[a.layer].back(),a.layer,a.fill_id,b.time});
             }
         }
         need(b.fill_id>=0 && b.wall_path_id>=0,where+"negative wall-contact metadata");
@@ -419,12 +423,14 @@ MaterialResult check_material(const CouponConfig& c,const CouponResult& motion,d
             finite(bead);
             need(history.size()<100000,"material history size exhausted");
             size_t id=history.size(); history.push_back({bead,track,i,wall_role?path_id:0}); seen.push_back(0);
+            result.deposited_material.push_back({bead.minimum,bead.maximum,layer_id});
             bins(bead,[&](const auto& key) {grid[key].push_back(id);});
             ++result.deposited_cells;
             in_track=true; departure=true; last_track=track; last_tip=b.tip; last_pose=b.pose;
         } else in_track=false;
     }
     if(in_track) finish_leg(motion.frames.back().source.tip,true);
+    result.retraction_debt=debt;
     return result;
 }
 }

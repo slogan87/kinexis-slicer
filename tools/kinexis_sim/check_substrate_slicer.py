@@ -103,3 +103,14 @@ with tempfile.TemporaryDirectory(prefix="kinexis-substrate-") as folder:
                         if len(list(csv.DictReader(stream)))!=report["samples"]:
                             raise RuntimeError("checked motion CSV is incomplete")
                 print(report["source"], "paths", len(report["source_paths"]), "tracks", report["material_tracks"], "fresh fit passed")
+            for mode in (["--object-adaptive-check"],["--stl",str(solid_volume),"--adaptive-check"]):
+                result=subprocess.run([native,str(fixtures/"virtual-bed.machine"),str(fixtures/"solid-volume-coupon.cfg"),
+                    str(fixtures/"adaptive-preflight.scene"),*mode,"--fit",str(fixtures/"substrate-fit.cfg"),str(source)],
+                    capture_output=True,text=True,timeout=60)
+                if result.returncode: raise RuntimeError(result.stderr or result.stdout)
+                report=json.loads(result.stdout)
+                if not report["first_interface_fit_checked"] or report["native_segments"]!=25 or report["top_source_support_checks"]!=23:
+                    raise RuntimeError("adaptive fresh-substrate gates missing")
+                if report["printer_safe"] or report["firmware_exported"] or report["motion_csv_written"] or report["top_layer_deposited"]:
+                    raise RuntimeError("adaptive preflight overclaimed acceptance")
+                print("adaptive native/imported preflight fresh fit passed",report["samples"])

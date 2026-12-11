@@ -433,3 +433,79 @@ candidates only: it does not exempt any material cell or establish support,
 clearance, physical bonding or printer safety. Motion generation explicitly
 rejects the new adaptive provenance field until replay can validate those
 contacts against material deposited so far. No new export mode is enabled.
+
+Adaptive source provenance also includes `adaptive_segment`, the one-based
+segment index within each native part. Extraction uses the original vertex-pair
+index; validation requires consecutive indices starting at one in every part.
+Missing, reused, reordered and nonpositive indices reject rather than being
+renumbered. The checked chain retains the exact part/segment pair, coordinates,
+width and flow. Either adaptive identity field keeps motion generation blocked.
+`Sample` now carries both adaptive identity fields, retained by bed simulation.
+`check_adaptive_replay` checks a deposition-only sample sequence against the
+original checked chain: every segment endpoint must occur in order, with a
+stable positive path identity, consecutive leg identities, original part/segment,
+role, width and flow, increasing time and forward progress, and native planar
+extrusion dose on every interval. It includes short diagonal connectors and
+width changes at continuous joins. An initial layer-2 anchor is required; no
+travel/contact permissions are inferred from this check.
+
+The replay fixtures are independently interpolated source geometry, not output
+from an enabled adaptive planner. Production generation, landing/departure,
+preceding-layer support, material contact and firmware output remain blocked.
+The material checker explicitly rejects either adaptive sample marker until
+chronological support/contact checks are implemented, including forged inputs.
+
+The adaptive native control also checks source support before reaching that
+motion rejection: every lane and short connector must be fully covered by the
+immediately preceding extracted layer's contracted native-width strips. The
+shared strip clipper now accepts diagonal upper segments; ordinary solid paths
+retain their axis-alignment restriction. Native adaptive parts cannot serve as
+lower support strips. Missing strips, unsupported connector interiors and excess
+position uncertainty reject, with part/segment diagnostics and no output writes.
+This is planned source geometry, not a registry of completed deposition. Replay
+support integration and adaptive-to-top-layer support remain pending.
+
+Standalone `check_adaptive_completed_support` now replays prior material history
+and checks the adaptive deposition span against completed preceding-layer solid
+lanes, with fill IDs and completion times retained by the material checker.
+The native adaptive extraction control still stops at source support: generator
+integration and adaptive contact are not enabled by this standalone gate.
+
+Standalone `check_adaptive_contacts` additionally checks deposited bead history
+for a source-validated adaptive deposition span. Its positive control uses an
+explicitly smaller 0.1 mm virtual tip radius; the existing 0.2 mm tip rejects an
+unresolved edge-connector overlap. Native scene defaults are unchanged. Local
+and neighbor candidates do not exempt unrelated or non-neighbor material, and
+new cells enter history chronologically. Landing/departure and native generator
+integration remain pending; adaptive CSV/firmware output stays blocked.
+
+Standalone `check_adaptive_sequence` now validates supplied fixed-pose vertical
+landing, native adaptive deposition and stationary-retract/vertical-lift
+departure together. Prior staging must match position, pose and extrusion, with
+no outstanding retraction debt. The combined history and sequence are simulated
+against machine limits/rates. This does not enable native adaptive planning or
+export, and does not close full tool-body/fixture or adaptive top-support gates.
+
+## Generated native adaptive preflight
+
+`--object-adaptive-check`, or `--stl INPUT.stl --adaptive-check`, extracts all
+three source layers and generates bottom-layer motion, staged landing, adaptive
+middle deposition and retract/lift departure. Use `solid-volume-coupon.cfg` and
+the explicit `adaptive-preflight.scene` (0.1 mm virtual tip radius). Optional
+`--fit FIT_CONFIG PLANAR_GCODE` validates the actual first interface.
+
+The generator retains all 25 adaptive segments, three native parts, widths,
+flow and source coordinates. It retimes bounded straight cells against machine
+limits and validates the combined sequence, chronological contact, completed
+lower support and static tool/fixture/substrate/material-envelope clearance.
+Only the 13 long, completed adaptive raster legs qualify as strips for the 23
+top-source paths; connectors are excluded. The top layer is not deposited.
+
+Successful output is JSON preflight evidence with source segments and per-part
+deposited volume. `--csv` is rejected before writing; `printer_safe`,
+`firmware_exported`, `motion_csv_written` and `top_layer_deposited` stay false.
+The existing `--object-solid-adaptive` rejection control and 0.2 mm default tip
+remain unchanged. Native and imported fixtures independently verify continuity,
+part/segment provenance, native flow, integrated per-part dose and substrate fit.
+This bounded virtual diagnostic does not enable production GCodeWriter output,
+curved adaptive layers, top-layer motion, calibrated hardware or physical bonding.

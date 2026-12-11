@@ -4,6 +4,8 @@
 #include "fit.hpp"
 #include "object_source.hpp"
 #include "motion_csv.hpp"
+#include "adaptive.hpp"
+#include <algorithm>
 #include <cmath>
 #include <fstream>
 #include <iomanip>
@@ -15,6 +17,7 @@ int main(int argc,char** argv) {
         if(argc<4) throw std::invalid_argument("usage: kinexis-native-infill MACHINE COUPON SCENE [--object | --object-outline | --object-joined | --object-mixed | --object-dense | --object-dense-wall | --object-solid | --object-solid-stack | --object-solid-volume | --stl INPUT.stl] [--outline | --joined-infill | --mixed | --dense | --dense-wall | --solid | --solid-stack | --solid-volume] [--fit FIT_CONFIG PLANAR_GCODE] [--csv NEW_FILE]");
         bool connected=false,fit_requested=false,object_mode=false,perimeters=false,alternate=false,taper=false,outline=false,joined=false,mixed=false,dense=false,dense_wall=false,solid=false,solid_stack=false,solid_volume=false,adaptive=false;
         std::string fit_path,gcode_path,stl_path,csv_path;
+        bool adaptive_check=false;
         for(int i=4;i<argc;++i) {
             std::string flag=argv[i];
             if(flag=="--connected" && !connected) connected=true;
@@ -32,6 +35,8 @@ int main(int argc,char** argv) {
             else if(flag=="--object-solid-volume" && !object_mode) object_mode=solid_volume=true;
             else if(flag=="--solid-volume" && !solid_volume) solid_volume=true;
             else if(flag=="--object-solid-adaptive" && !object_mode) object_mode=adaptive=true;
+            else if(flag=="--object-adaptive-check" && !object_mode) object_mode=adaptive=adaptive_check=true;
+            else if(flag=="--adaptive-check" && !adaptive_check) adaptive=adaptive_check=true;
             else if(flag=="--solid-stack" && !solid_stack) solid_stack=true;
             else if(flag=="--solid" && !solid) solid=true;
             else if(flag=="--dense-wall" && !dense_wall) dense_wall=true;
@@ -51,6 +56,8 @@ int main(int argc,char** argv) {
             } else throw std::invalid_argument("unknown, repeated or incomplete native option");
         }
         if(connected && object_mode) throw std::invalid_argument("connected object mode is unsupported");
+        if(adaptive_check && (!object_mode || !csv_path.empty()))
+            throw std::invalid_argument("adaptive preflight requires object/STL input and cannot write motion CSV");
         if(adaptive) {
             if(solid_volume) throw std::invalid_argument("adaptive control cannot combine solid-volume");
             solid_volume=true;
@@ -85,7 +92,7 @@ int main(int argc,char** argv) {
         using namespace Slic3r;
         std::vector<kinexis::CouponTrack> tracks;
         kinexis::CouponLayers layers;
-        if(object_mode) layers=object_layers(config,perimeters,alternate,taper,stl_path,outline,joined,mixed,dense,solid,solid_stack,solid_volume,adaptive);
+        if(object_mode) layers=object_layers(config,perimeters,alternate,taper,stl_path,outline,joined,mixed,dense,solid,solid_stack,solid_volume,adaptive,adaptive_check);
         else {
             Polygon polygon;
             for(const auto& p:std::vector<Vec2d>{{config.x_min,config.y_min},{config.x_max,config.y_min},
@@ -111,6 +118,43 @@ int main(int argc,char** argv) {
             layers=kinexis::CouponLayers(size_t(config.layers),tracks);
         }
         tracks=layers.front();
+        if(adaptive_check) {
+            const auto scene=kinexis::read_scene(argv[3]);
+            const auto planned=kinexis::plan_adaptive_sequence(machine,config,layers,scene.tip_radius,scene.clearance_margin);
+            const auto geometry=kinexis::check_scene_geometry(machine,config,planned.combined,scene);
+            std::vector<double> part_dose(101,0);
+            const double filament_area=3.14159265358979323846*config.filament_diameter*config.filament_diameter/4;
+            int parts=0;
+            for(size_t i=1;i<planned.deposition.size();++i) {
+                int part=planned.deposition[i].adaptive_part;parts=std::max(parts,part);
+                part_dose.at(size_t(part))+=(planned.deposition[i].extrusion-planned.deposition[i-1].extrusion)*filament_area;
+            }
+            if(fit_requested) {
+                const auto fit=kinexis::read_fit(fit_path);
+                std::ifstream in(gcode_path,std::ios::binary);
+                if(!in) throw std::invalid_argument("cannot open planar substrate G-code");
+                const std::string bytes((std::istreambuf_iterator<char>(in)),std::istreambuf_iterator<char>());
+                const auto checked=kinexis::check_substrate_fit(config,planned.history,kinexis::decode_gcode(bytes,fit.home),fit);
+                if(!checked.passed_fit()) throw std::invalid_argument("adaptive first-interface fit failed or unresolved");
+            }
+            std::cout<<std::setprecision(17)<<"{\"source\":\"libslic3r::PrintObject\",\"adaptive_preflight\":true,\"stl_imported\":"
+                     <<(!stl_path.empty()?"true":"false")<<",\"native_segments\":"<<layers[1].size()
+                     <<",\"samples\":"<<planned.combined.samples.size()<<",\"deposition_intervals\":"<<planned.checked.intervals
+                     <<",\"local_contacts\":"<<planned.checked.local_pairs<<",\"neighbor_contacts\":"<<planned.checked.neighbor_pairs
+                     <<",\"top_source_support_checks\":"<<planned.top_source_support_checks
+                     <<",\"scene_intervals\":"<<geometry.intervals_checked<<",\"tip_radius_mm\":"<<scene.tip_radius
+                     <<",\"first_interface_fit_checked\":"<<(fit_requested?"true":"false")
+                     <<",\"source_adaptive\":[";
+            for(size_t i=0;i<layers[1].size();++i) {
+                if(i) std::cout<<',';const auto& leg=layers[1][i];
+                std::cout<<'['<<leg.start[0]<<','<<leg.start[1]<<','<<leg.end[0]<<','<<leg.end[1]<<','
+                         <<leg.source_width<<','<<leg.volume_scale<<','<<leg.adaptive_part<<','<<leg.adaptive_segment<<']';
+            }
+            std::cout<<"],\"part_dose_mm3\":[";
+            for(int part=1;part<=parts;++part) {if(part>1) std::cout<<',';std::cout<<part_dose[size_t(part)];}
+            std::cout<<"],\"top_layer_deposited\":false,\"motion_csv_written\":false,\"firmware_exported\":false,\"printer_safe\":false}\n";
+            return 0;
+        }
         // Preserve every path, its direction and native order. No filtering or fabricated rows.
         const auto motion=kinexis::make_coupon_layers(machine,config,layers);
         const auto checked=kinexis::check_scene(machine,config,motion,kinexis::read_scene(argv[3]));

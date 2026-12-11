@@ -769,12 +769,70 @@ class NativeInfill(unittest.TestCase):
                 self.assertNotEqual(result.returncode,0)
                 self.assertIn('variable-width/multi-path',result.stderr)
                 self.assertIn('geometry checked (3 parts, 25 segments)',result.stderr)
+                self.assertIn('preceding-layer source support checked (25 segments)',result.stderr)
                 self.assertIn('chronological adaptive contact validation is pending',result.stderr)
                 self.assertIn('layer 2',result.stderr)
                 self.assertLess(len(result.stderr),2000)
                 self.assertEqual(result.stdout,'')
                 if existing: self.assertEqual(output.read_bytes(),b'preserve existing review')
                 else: self.assertFalse(output.exists())
+
+    def test_adaptive_source_support_rejects_excess_uncertainty(self):
+        with tempfile.TemporaryDirectory() as folder:
+            config=Path(folder)/'uncertain-adaptive.cfg'
+            text=(FIXTURES/'solid-volume-coupon.cfg').read_text()
+            self.assertIn('position_tolerance 0.002',text)
+            config.write_text(text.replace('position_tolerance 0.002','position_tolerance 0.02'))
+            output=Path(folder)/'preserved.csv'
+            output.write_bytes(b'preserve adaptive review')
+            result=self.run_case(config,('--object-solid-adaptive','--csv',str(output)))
+            self.assertNotEqual(result.returncode,0)
+            self.assertIn('preceding-layer strip support missing for native part',result.stderr)
+            self.assertNotIn('preceding-layer source support checked',result.stderr)
+            self.assertEqual(result.stdout,'')
+            self.assertEqual(output.read_bytes(),b'preserve adaptive review')
+
+    def test_native_and_imported_adaptive_preflight(self):
+        with tempfile.TemporaryDirectory() as folder:
+            points,faces=box()
+            source=Path(folder)/'adaptive.stl'
+            original=binary_stl([(x*.4,y*.5,z/8) for x,y,z in points],faces)
+            source.write_bytes(original)
+            for flags in (['--object-adaptive-check'],['--stl',str(source),'--adaptive-check']):
+                result=subprocess.run([EXE,str(FIXTURES/'virtual-bed.machine'),str(FIXTURES/'solid-volume-coupon.cfg'),
+                    str(FIXTURES/'adaptive-preflight.scene'),*flags,'--fit',str(FIXTURES/'substrate-fit.cfg'),
+                    str(FIXTURES/'substrate-flat-005.gcode')],capture_output=True,text=True,timeout=45)
+                self.assertEqual(result.returncode,0,result.stderr)
+                report=json.loads(result.stdout)
+                self.assertEqual(report['native_segments'],25)
+                self.assertEqual(report['top_source_support_checks'],23)
+                self.assertTrue(report['first_interface_fit_checked'])
+                self.assertGreater(report['local_contacts'],0);self.assertGreater(report['neighbor_contacts'],0)
+                self.assertEqual(report['scene_intervals'],report['samples'])
+                self.assertFalse(report['top_layer_deposited']);self.assertFalse(report['motion_csv_written'])
+                self.assertFalse(report['firmware_exported']);self.assertFalse(report['printer_safe'])
+                doses=[0,0,0];previous=None;segment=0;part=0
+                for x,y,u,v,width,flow,p,s in report['source_adaptive']:
+                    if previous is not None: self.assertEqual([x,y],previous)
+                    if p!=part: self.assertEqual(p,part+1);part=p;segment=0
+                    segment+=1;self.assertEqual(s,segment)
+                    self.assertAlmostEqual(flow,(width-(1-math.pi/4)*.2)/.42,places=6)
+                    doses[p-1]+=flow*.42*.2*math.hypot(u-x,v-y)
+                    previous=[u,v]
+                self.assertEqual(part,3)
+                for expected,actual in zip(doses,report['part_dose_mm3']): self.assertAlmostEqual(expected,actual,places=8)
+            self.assertEqual(source.read_bytes(),original)
+
+    def test_adaptive_preflight_rejections_preserve_outputs(self):
+        with tempfile.TemporaryDirectory() as folder:
+            output=Path(folder)/'keep.csv';output.write_bytes(b'keep review')
+            result=self.run_case(FIXTURES/'solid-volume-coupon.cfg',('--object-adaptive-check','--csv',str(output)))
+            self.assertNotEqual(result.returncode,0);self.assertEqual(result.stdout,'')
+            self.assertIn('cannot write motion CSV',result.stderr);self.assertEqual(output.read_bytes(),b'keep review')
+            result=self.run_case(FIXTURES/'solid-volume-coupon.cfg',('--object-adaptive-check',))
+            self.assertNotEqual(result.returncode,0);self.assertEqual(result.stdout,'')
+            self.assertIn('nonlocal or non-neighbor',result.stderr)
+            self.assertNotEqual(self.run_case(FIXTURES/'solid-volume-coupon.cfg',('--adaptive-check',)).returncode,0)
 
     def test_invalid_solid_volume_modifiers(self):
         for extra in (('--solid-volume',),('--object-solid-volume','--solid'),('--object-solid-volume','--solid-stack'),

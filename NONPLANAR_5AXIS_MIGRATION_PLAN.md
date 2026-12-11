@@ -43,8 +43,89 @@ complete. Validation order remains **software → Duet/RRF → Klipper**.
 
 ### Next: finish bounded adaptive-path validation
 
-- [ ] Carry native part, width, flow, path and leg identities through generated
-      motion and replay, preserving every segment and continuous joins.
+Source-identity groundwork (2026-12-10): native extraction now retains a
+one-based segment index within each MultiPath part. The geometry gate preserves
+these identities and rejects missing, reused or out-of-order indices. This does
+not complete the first item below: motion/sample propagation and chronological
+replay are still pending, and adaptive motion/export remains blocked.
+Local verification: 394 adaptive checks and all 12 standalone CTest groups
+passed. The rebuilt native diagnostic regression suite and fresh-substrate
+integration also passed. The transferable foundation patch is refreshed; no
+new CI or hardware acceptance is claimed.
+
+Replay groundwork (2026-12-11): `Sample` carries native adaptive part/segment
+identities and bed simulation retains them. A deposition-only replay gate checks
+all source segment endpoints in order, stable path/consecutive leg IDs, native
+role/width/flow, forward progress, chronology and interval extrusion dose across
+continuous joins and diagonal connectors. Independently interpolated fixtures
+exercise this contract; adaptive planner generation is still disabled. Material
+replay explicitly rejects adaptive sample markers pending support/contact gates.
+The first checklist item remains open until the actual generator uses this path.
+Local verification: 493 adaptive geometry/replay checks, all 12 standalone
+CTest groups, all 33 rebuilt native cases and fresh-substrate integration passed.
+The foundation patch includes this increment. No new CI or hardware validation
+was performed.
+
+Adaptive source-support groundwork (2026-12-11): the native control now checks
+all 25 middle-layer segments against the immediately preceding extracted layer.
+The contracted-strip union clips diagonal connector interiors as well as lanes;
+missing support, sparse/adaptive lower strips and excessive uncertainty cannot
+establish coverage. Ordinary solid paths retain their axis-alignment gate.
+This is source planning only: completed-material replay support, qualifying
+adaptive lanes for the top layer and chronological local contact remain open.
+Adaptive motion/export stays blocked and the checklist below remains unchanged.
+Local verification: 556 adaptive checks, all 12 standalone CTest groups
+(including fresh-substrate integration) and all 34 native cases passed. Native
+controls verify every segment's source support and preserve existing output on
+uncertainty rejection. The transferable foundation patch is refreshed.
+
+Completed-material support groundwork (2026-12-11): successful material replay
+now returns completed independent solid lanes with geometry, width/flow, layer,
+fill ID and completion time. A standalone adaptive support gate replays the
+prior history itself and checks all 25 source-validated adaptive segments using
+only completed immediately preceding-layer strips. History must end before the
+adaptive anchor; missing/unfinished/future support, bad dose, wrong layers and
+exhausted budgets reject. A full endpoint without leaving deposition is not a
+completed lane. Generator integration, landing/departure and adaptive local
+contact remain blocked; adaptive lanes still cannot support a top layer.
+Local verification: 589 adaptive checks, all 12 standalone CTest groups,
+including fresh-substrate integration, and all 34 rebuilt native cases passed.
+Both plan copies and the transferable patch include this increment. No new CI
+or hardware validation is claimed.
+
+Adaptive deposition-contact groundwork (2026-12-11): a standalone checker now
+uses replayed prior bead boxes and chronological adaptive cells. Source fidelity,
+completed lower support, short cells, native dose and work limits remain required.
+Local/neighbor contact candidates require both bounded boxes in the existing 2w
+projection disk; unrelated and non-neighbor material reject. The positive fixture
+uses a declared 0.1 mm virtual tip radius over 2,000 intervals. The existing
+0.2 mm tip model rejects an unresolved edge-connector overlap; no scene default
+or contact-radius policy was relaxed. Landing/departure, tool-body clearance,
+machine rates, native generation and export remain open and blocked.
+Local verification: 599 adaptive checks, all 12 standalone CTest groups with
+fresh-substrate integration and all 34 rebuilt native cases passed. Collision
+controls verify the intended unrelated/non-neighbor rejection reasons. The
+foundation patch is refreshed; no new CI or hardware acceptance is claimed.
+
+Adaptive sequence groundwork (2026-12-11): standalone validation now combines
+prior staged history, fixed-pose vertical landing, adaptive deposition and
+stationary retract/vertical lift-off. Phase endpoints and native identities must
+match; staging requires continuous XYZ/pose/E and recovered extrusion. Boundary
+motion is checked against bead history with endpoint-local departure contact;
+all phases share a work budget. The combined samples also pass machine limit/rate
+simulation. Controls reject prior-material landing collisions, invalid identities,
+pose/lateral changes, priming/recovery, excess/moving retract, descending lift,
+missing clearance, unrecovered staging and fast departure. The positive virtual
+tip is still 0.1 mm; the existing 0.2 mm contact rejection is preserved. Native
+generation/export, full tool/fixture clearance and adaptive-to-top support remain
+open. No production or physical readiness is claimed.
+Local verification: 627 adaptive checks, all 12 standalone CTest groups
+(including fresh-substrate integration) and all 34 rebuilt native cases passed.
+The plan copies and transferable patch are updated; no new CI run is claimed.
+
+- [x] Carry native part, width, flow, path and leg identities through bounded
+      native-preflight generated motion and replay, preserving every segment
+      and continuous joins. Production export remains separate.
 - [ ] Check every adaptive segment against the immediately preceding completed
       layer. Allow only qualifying completed lanes to support the next layer.
 - [ ] Validate local connector and neighboring-lane contact against material
@@ -814,3 +895,22 @@ be enabled. This increment does not claim adaptive motion or physical readiness.
 Local validation: twelve core CTest groups pass, including 384 adaptive geometry
 checks; all 33 native cases pass. Previous commit a5c616eb3 passed both simulation
 and full Windows baseline CI. Adaptive motion is still intentionally blocked.
+
+## 2026-12-11: generated native/imported adaptive preflight
+
+Added `--object-adaptive-check` and imported-STL `--adaptive-check`, generating
+the actual native bottom and adaptive middle sequence with all 25 segments and
+three native width/flow parts intact. The 0.1 mm virtual tip fixture checks
+3,579 samples, 1,982 adaptive intervals, completed lower support, bounded local/
+neighbor contact, staged landing/departure, machine rates and static tool/fixture
+clearance. Only 13 long completed raster lanes can support the 23 top-source
+paths; connectors do not qualify. The top layer is not deposited.
+
+Preflight emits JSON only. Checked CSV and firmware remain blocked, the existing
+0.2 mm tip overlap still rejects, and no scene defaults are changed. Native and
+independently imported fixtures verify provenance, continuity, per-part native
+dose and actual substrate fit. All 12 standalone groups, 635 adaptive checks
+and all 36 native cases passed, including fresh native/imported substrate checks.
+The accumulated software foundation is prepared for merging into fork `master`.
+This does not establish production output, curved adaptive paths or physical
+Duet/RRF readiness. Full top motion and broader production integration remain.

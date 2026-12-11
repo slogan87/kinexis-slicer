@@ -32,6 +32,7 @@ struct Sample {
     bool adjacent=false;
     int solid_role=0;
     double source_width=0;
+    int adaptive_part=0,adaptive_segment=0;
 };
 struct Frame { Sample source; Vec3 tip; Vec3 actuators; Pose reconstructed; };
 void validate(const Machine& machine);

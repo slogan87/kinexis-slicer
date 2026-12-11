@@ -16,7 +16,7 @@ namespace {
 void require(bool value,const char* message) {if(!value) throw std::invalid_argument(message);}
 bool close(double a,double b) {return std::abs(a-b)<=1e-6;}
 }
-kinexis::CouponLayers object_layers(const kinexis::CouponConfig& c,bool perimeters,bool alternate,bool taper,const std::string& stl_path,bool outline,bool joined,bool mixed,bool dense,bool solid,bool solid_stack,bool solid_volume,bool adaptive) {
+kinexis::CouponLayers object_layers(const kinexis::CouponConfig& c,bool perimeters,bool alternate,bool taper,const std::string& stl_path,bool outline,bool joined,bool mixed,bool dense,bool solid,bool solid_stack,bool solid_volume,bool adaptive,bool adaptive_check) {
     using namespace Slic3r;
     if(solid_volume) require(c.layers==3 && c.curvature_x==0 && c.curvature_y==0 && c.bead_width>=0.38,
                             "solid-volume profile requires exactly three planar layers and width envelope >= 0.38 mm");
@@ -103,13 +103,20 @@ kinexis::CouponLayers object_layers(const kinexis::CouponConfig& c,bool perimete
                             chain.push_back({{unscale<double>(a.x()),unscale<double>(a.y())},
                                              {unscale<double>(b.x()),unscale<double>(b.y())},
                                              native.mm3_per_mm()/(c.bead_width*c.layer_height),!chain.empty(),
-                                             false,false,false,false,1,native.width(),int(part+1)});
+                                             false,false,false,false,1,native.width(),int(part+1),int(point)});
                         }
                     }
                     kinexis::check_adaptive_chain(c,chain);
+                    require(layers.size()==1,"adaptive source lacks preceding layer");
+                    const auto supported=kinexis::check_adaptive_source_support(c,chain,2,layers.back(),1);
+                    if(adaptive_check) {
+                        require(tracks.empty(),"adaptive diagnostic requires one complete native chain");
+                        tracks=chain; return;
+                    }
                     std::ostringstream message;
                     message<<"native variable-width/multi-path motion is unsupported at layer 2: geometry checked ("
                            <<multi->paths.size()<<" parts, "<<chain.size()
+                           <<" segments); preceding-layer source support checked ("<<supported
                            <<" segments); chronological adaptive contact validation is pending";
                     throw std::invalid_argument(message.str());
                 }

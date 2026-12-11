@@ -22,5 +22,9 @@ struct SceneResult {
 Scene read_scene(const std::string& path);
 SceneResult check_scene(const Machine& machine,const CouponConfig& coupon,
                         const CouponResult& motion,const Scene& scene);
+// Static tool/fixture/substrate/material-envelope checks only. Chronological
+// tip contact must be validated separately before any combined acceptance.
+SceneResult check_scene_geometry(const Machine& machine,const CouponConfig& coupon,
+                                 const CouponResult& motion,const Scene& scene);
 std::string substrate_stl(const Mesh& mesh);
 }

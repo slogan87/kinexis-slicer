@@ -119,7 +119,7 @@ Scene read_scene(const std::string& path) {
          "missing scene field");
     validate(s); return s;
 }
-SceneResult check_scene(const Machine& machine,const CouponConfig& c,const CouponResult& motion,const Scene& s) {
+SceneResult check_scene_geometry(const Machine& machine,const CouponConfig& c,const CouponResult& motion,const Scene& s) {
     kinexis::validate(machine);
     validate(s);
     need(c.substrate_thickness>0,"scene check requires positive matched substrate thickness");
@@ -194,6 +194,10 @@ SceneResult check_scene(const Machine& machine,const CouponConfig& c,const Coupo
         check("tip_disk",s.tip_radius,0,0,true);
         for(const auto& capsule:s.capsules) check(capsule.name,capsule.radius,capsule.bottom,capsule.top,false);
     }
+    return result;
+}
+SceneResult check_scene(const Machine& machine,const CouponConfig& c,const CouponResult& motion,const Scene& s) {
+    auto result=check_scene_geometry(machine,c,motion,s);
     result.material=check_material(c,motion,s.tip_radius,s.clearance_margin,c.material_work_budget);
     return result;
 }

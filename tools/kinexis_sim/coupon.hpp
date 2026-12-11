@@ -40,11 +40,18 @@ struct CouponTrack {
     // Native MultiPath provenance for geometry inspection; motion rejects it
     // until chronological adaptive contact validation is implemented.
     int adaptive_part=0;
+    // One-based segment within its native part; zero on non-adaptive paths.
+    int adaptive_segment=0;
 };
 using CouponLayers=std::vector<std::vector<CouponTrack>>;
 // Full centerline coverage by contracted native-width planar strips; no end caps.
 bool solid_centerline_supported(const CouponConfig& config,const CouponTrack& upper,
                                 const std::vector<CouponTrack>& lower);
+// Arbitrary straight upper segment against eligible independent planar strips.
+// Does not establish that the supplied strips have actually been deposited.
+bool planar_strip_centerline_supported(const CouponConfig& config,
+    const std::array<double,2>& start,const std::array<double,2>& end,
+    const std::vector<CouponTrack>& lower);
 double coupon_fraction(const CouponConfig& config,int layer);
 double coupon_surface(const CouponConfig& config,int layer,double x,double y);
 double coupon_spacing(const CouponConfig& config,int layer,double x,double y);
