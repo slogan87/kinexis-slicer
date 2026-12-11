@@ -257,6 +257,15 @@ static AdaptiveContactResult adaptive_contacts(const CouponConfig& c,const std::
             if(old.leg==last) ++result.same_leg_pairs;else if(relation&1) ++result.local_pairs;else ++result.neighbor_pairs;
         }
     }
+    result.continuation.work=result.work;
+    result.continuation.retraction_debt=departure?c.retract:0;
+    result.continuation.completed=prior.completed_solid_lanes;
+    for(const auto& cell:cells) result.continuation.cells.push_back(cell.box);
+    if(departure) for(size_t j=0;j<legs.size();++j) if(length(legs[j])>=4*c.bead_width) {
+        auto lane=legs[j];lane.join_previous=false;lane.adjacent=true;lane.adaptive_part=lane.adaptive_segment=0;
+        result.continuation.completed.push_back({lane,2,0,departure->back().time,
+            legs[j].adaptive_part,legs[j].adaptive_segment,samples.front().path_id,int(j+1)});
+    }
     return result;
 }
 AdaptiveContactResult check_adaptive_contacts(const CouponConfig& c,const std::vector<CouponTrack>& legs,

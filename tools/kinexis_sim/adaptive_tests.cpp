@@ -211,6 +211,63 @@ int main() {
         auto scene=read_scene(std::string(FIXTURE_DIR)+"/coupon.scene");scene.tip_radius=.1;
         check(check_scene_geometry(machine,c,generated.combined,scene).intervals_checked==generated.combined.samples.size(),
               "generated adaptive static scene incomplete");
+        auto full=plan_adaptive_sequence(machine,c,native_layers,.1,.02,true);
+        check(full.top_layer_deposited && full.top_checked.tracks==1 && full.top_checked.solid_strip_support_checks==1,
+              "generated top deposition gates missing");
+        check(full.top_checked.work>full.checked.work && full.top_checked.work<=c.material_work_budget,
+              "top replay lost shared work budget");
+        size_t promoted=0;
+        for(const auto& lane:full.checked.continuation.completed) if(lane.layer==2) {
+            const auto& source=legs[size_t(lane.leg_id-1)];
+            check(std::hypot(source.end[0]-source.start[0],source.end[1]-source.start[1])>=4*c.bead_width &&
+                  lane.adaptive_part==source.adaptive_part && lane.adaptive_segment==source.adaptive_segment &&
+                  lane.completed_time==full.departure.back().time && lane.source.source_width==source.source_width,
+                  "connector or forged adaptive provenance promoted into support");
+            ++promoted;
+        }
+        check(promoted==13,"completed adaptive support lane count changed");
+        auto zero_retract=c;zero_retract.retract=0;
+        auto zero_full=plan_adaptive_sequence(machine,zero_retract,native_layers,.1,.02,true);
+        check(zero_full.top_layer_deposited && zero_full.top_checked.retraction_debt==0,
+              "zero-retract three-layer sequence rejected");
+        auto small_top_budget=c;small_top_budget.material_work_budget=full.top_checked.work-1;
+        rejects_for([&]{check_adaptive_top(machine,small_top_budget,native_layers,full,full.top,.1,.02);},"work budget");
+        check(check_scene_geometry(machine,c,full.combined,scene).intervals_checked==full.combined.samples.size(),
+              "three-layer static scene incomplete");
+        double top_volume=0;size_t top_cells=0;
+        for(size_t i=1;i<full.top.frames.size();++i) if(full.top.frames[i].source.kind=="extrusion") {
+            const auto& a=full.top.frames[i-1].source;const auto& b=full.top.frames[i].source;
+            top_volume+=(b.extrusion-a.extrusion)*3.14159265358979323846*c.filament_diameter*c.filament_diameter/4;
+            ++top_cells;check(b.layer==3 && b.fill_id==24 && b.solid_role==2 && b.source_width==top.source_width,
+                             "top native provenance was changed");
+        }
+        check(top_cells>0 && std::abs(top_volume-top.volume_scale*c.bead_width*c.layer_height*7.4)<1e-9,
+              "top native dose was changed");
+        auto bad_top_replay=[&](const std::function<void(CouponResult&)>& mutate) {
+            auto copy=full.top;mutate(copy);rejects([&]{check_adaptive_top(machine,c,native_layers,full,copy,.1,.02);});
+        };
+        bad_top_replay([](auto& x){x.frames.front().source.extrusion+=.01;});
+        bad_top_replay([](auto& x){for(auto& f:x.frames) if(f.source.kind=="extrusion") {f.source.fill_id=1;break;}});
+        bad_top_replay([](auto& x){for(auto& f:x.frames) if(f.source.kind=="extrusion") {f.source.extrusion+=.01;break;}});
+        bad_top_replay([](auto& x){for(auto& f:x.frames) if(f.source.kind=="extrusion") {f.source.source_width+=.001;break;}});
+        bad_top_replay([](auto& x){for(auto& f:x.frames) if(f.source.kind=="extrusion") {f.source.volume_scale+=.001;break;}});
+        bad_top_replay([](auto& x){for(auto& f:x.frames) if(f.source.kind=="extrusion") {f.source.layer=2;break;}});
+        bad_top_replay([](auto& x){for(auto& f:x.frames) if(f.source.kind=="extrusion") {f.source.adaptive_part=1;break;}});
+        bad_top_replay([](auto& x){for(auto& f:x.frames) if(f.source.fill_id>0) f.source.solid_role=1;});
+        auto forged_prior=full;forged_prior.checked.continuation.completed.clear();
+        check(check_adaptive_top(machine,c,native_layers,forged_prior,full.top,.1,.02).solid_strip_support_checks==1,
+              "top checker trusted mutable cached support instead of replaying predecessor");
+        forged_prior=full;forged_prior.deposition[2].extrusion+=.001;
+        rejects([&]{check_adaptive_top(machine,c,native_layers,forged_prior,full.top,.1,.02);});
+        forged_prior=full;forged_prior.departure.clear();
+        rejects([&]{check_adaptive_top(machine,c,native_layers,forged_prior,full.top,.1,.02);});
+        // Bottom strips reach x=4, but the preceding adaptive lane ends do not.
+        // Borrowing the older bottom layer would incorrectly accept this case.
+        auto unsupported_layers=native_layers;unsupported_layers[2][0].end[0]=4;
+        auto unsupported_top=full.top;
+        for(auto& f:unsupported_top.frames) if(f.source.fill_id==24)
+            f.source.tip[0]=-3.7+(f.source.tip[0]+3.7)/7.4*7.7;
+        rejects_for([&]{check_adaptive_top(machine,c,unsupported_layers,full,unsupported_top,.1,.02);},"completed preceding-layer strip support");
         rejects([&]{check_scene(machine,c,generated.combined,scene);}); // no bypass through legacy replay
         auto collision_scene=scene;collision_scene.world_boxes.push_back({"adaptive_obstacle",{-1,-2,7.3},{1,-1.8,7.5}});
         rejects([&]{check_scene_geometry(machine,c,generated.combined,collision_scene);});

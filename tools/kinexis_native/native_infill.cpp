@@ -17,7 +17,7 @@ int main(int argc,char** argv) {
         if(argc<4) throw std::invalid_argument("usage: kinexis-native-infill MACHINE COUPON SCENE [--object | --object-outline | --object-joined | --object-mixed | --object-dense | --object-dense-wall | --object-solid | --object-solid-stack | --object-solid-volume | --stl INPUT.stl] [--outline | --joined-infill | --mixed | --dense | --dense-wall | --solid | --solid-stack | --solid-volume] [--fit FIT_CONFIG PLANAR_GCODE] [--csv NEW_FILE]");
         bool connected=false,fit_requested=false,object_mode=false,perimeters=false,alternate=false,taper=false,outline=false,joined=false,mixed=false,dense=false,dense_wall=false,solid=false,solid_stack=false,solid_volume=false,adaptive=false;
         std::string fit_path,gcode_path,stl_path,csv_path;
-        bool adaptive_check=false;
+        bool adaptive_check=false,adaptive_top=false;
         for(int i=4;i<argc;++i) {
             std::string flag=argv[i];
             if(flag=="--connected" && !connected) connected=true;
@@ -37,6 +37,7 @@ int main(int argc,char** argv) {
             else if(flag=="--object-solid-adaptive" && !object_mode) object_mode=adaptive=true;
             else if(flag=="--object-adaptive-check" && !object_mode) object_mode=adaptive=adaptive_check=true;
             else if(flag=="--adaptive-check" && !adaptive_check) adaptive=adaptive_check=true;
+            else if(flag=="--adaptive-top" && !adaptive_top) adaptive_top=true;
             else if(flag=="--solid-stack" && !solid_stack) solid_stack=true;
             else if(flag=="--solid" && !solid) solid=true;
             else if(flag=="--dense-wall" && !dense_wall) dense_wall=true;
@@ -56,6 +57,7 @@ int main(int argc,char** argv) {
             } else throw std::invalid_argument("unknown, repeated or incomplete native option");
         }
         if(connected && object_mode) throw std::invalid_argument("connected object mode is unsupported");
+        if(adaptive_top && !adaptive_check) throw std::invalid_argument("adaptive-top requires adaptive preflight mode");
         if(adaptive_check && (!object_mode || !csv_path.empty()))
             throw std::invalid_argument("adaptive preflight requires object/STL input and cannot write motion CSV");
         if(adaptive) {
@@ -120,7 +122,7 @@ int main(int argc,char** argv) {
         tracks=layers.front();
         if(adaptive_check) {
             const auto scene=kinexis::read_scene(argv[3]);
-            const auto planned=kinexis::plan_adaptive_sequence(machine,config,layers,scene.tip_radius,scene.clearance_margin);
+            const auto planned=kinexis::plan_adaptive_sequence(machine,config,layers,scene.tip_radius,scene.clearance_margin,adaptive_top);
             const auto geometry=kinexis::check_scene_geometry(machine,config,planned.combined,scene);
             std::vector<double> part_dose(101,0);
             const double filament_area=3.14159265358979323846*config.filament_diameter*config.filament_diameter/4;
@@ -128,6 +130,13 @@ int main(int argc,char** argv) {
             for(size_t i=1;i<planned.deposition.size();++i) {
                 int part=planned.deposition[i].adaptive_part;parts=std::max(parts,part);
                 part_dose.at(size_t(part))+=(planned.deposition[i].extrusion-planned.deposition[i-1].extrusion)*filament_area;
+            }
+            std::vector<double> top_dose(layers[2].size(),0);size_t top_intervals=0;
+            int fill_base=0;
+            for(const auto& lane:planned.checked.continuation.completed) fill_base=std::max(fill_base,lane.fill_id);
+            for(size_t i=1;i<planned.top.frames.size();++i) if(planned.top.frames[i].source.kind=="extrusion") {
+                const auto& a=planned.top.frames[i-1].source;const auto& b=planned.top.frames[i].source;
+                top_dose.at(size_t(b.fill_id-fill_base-1))+=(b.extrusion-a.extrusion)*filament_area;++top_intervals;
             }
             if(fit_requested) {
                 const auto fit=kinexis::read_fit(fit_path);
@@ -152,7 +161,18 @@ int main(int argc,char** argv) {
             }
             std::cout<<"],\"part_dose_mm3\":[";
             for(int part=1;part<=parts;++part) {if(part>1) std::cout<<',';std::cout<<part_dose[size_t(part)];}
-            std::cout<<"],\"top_layer_deposited\":false,\"motion_csv_written\":false,\"firmware_exported\":false,\"printer_safe\":false}\n";
+            std::cout<<"],\"source_top\":[";
+            for(size_t i=0;i<layers[2].size();++i) {
+                if(i) std::cout<<',';const auto& lane=layers[2][i];
+                std::cout<<'['<<lane.start[0]<<','<<lane.start[1]<<','<<lane.end[0]<<','<<lane.end[1]<<','
+                         <<lane.source_width<<','<<lane.volume_scale<<']';
+            }
+            std::cout<<"],\"top_path_dose_mm3\":[";
+            for(size_t i=0;i<top_dose.size();++i) {if(i) std::cout<<',';std::cout<<top_dose[i];}
+            std::cout<<"],\"top_deposition_intervals\":"<<top_intervals
+                     <<",\"top_support_replay_checks\":"<<planned.top_checked.solid_strip_support_checks
+                     <<",\"top_layer_deposited\":"<<(planned.top_layer_deposited?"true":"false")
+                     <<",\"motion_csv_written\":false,\"firmware_exported\":false,\"printer_safe\":false}\n";
             return 0;
         }
         // Preserve every path, its direction and native order. No filtering or fabricated rows.

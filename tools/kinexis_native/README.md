@@ -509,3 +509,28 @@ remain unchanged. Native and imported fixtures independently verify continuity,
 part/segment provenance, native flow, integrated per-part dose and substrate fit.
 This bounded virtual diagnostic does not enable production GCodeWriter output,
 curved adaptive layers, top-layer motion, calibrated hardware or physical bonding.
+
+## Complete three-layer adaptive preflight
+
+Add `--adaptive-top` to `--object-adaptive-check` or imported `--adaptive-check`
+to deposit the native top layer in the bounded software preflight. The original
+preflight without this modifier continues to stop after the adaptive middle.
+The complete native/imported fixture checks 5,171 samples, including 23 native
+top paths and 1,472 top deposition intervals. All three layers retain source
+coordinates, order, widths and native dose.
+
+Top replay independently revalidates the actual adaptive predecessor, then seeds
+the existing solid-layer checker with its deposited boxes and completed lanes.
+Only the 13 long adaptive raster lanes qualify; their part/segment/path/leg
+identities remain in the support registry. Connectors and older bottom material
+cannot substitute for missing middle support. Top fill IDs continue after the
+bottom IDs, and the E state/retraction ledger remains continuous across staging.
+All top motion, travel, landing, recovery, retraction and departure is checked
+against prior and newly deposited material, native source fidelity, per-interval
+dose, completed strip support and machine limits/rates. Static scene checks cover
+the combined three-layer sequence. The work budget includes predecessor replay.
+
+JSON adds `top_support_replay_checks`, `top_deposition_intervals`, `source_top`
+and `top_path_dose_mm3`. `top_layer_deposited` is true only for this checked
+software mode; CSV, firmware output and `printer_safe` remain false. The explicit
+0.1 mm tip fixture is unchanged, and the 0.2 mm tip remains a rejection control.

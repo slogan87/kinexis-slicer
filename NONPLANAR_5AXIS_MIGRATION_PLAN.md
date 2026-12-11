@@ -914,3 +914,25 @@ and all 36 native cases passed, including fresh native/imported substrate checks
 The accumulated software foundation is prepared for merging into fork `master`.
 This does not establish production output, curved adaptive paths or physical
 Duet/RRF readiness. Full top motion and broader production integration remain.
+
+## 2026-12-11: top deposition after the adaptive middle
+
+`--adaptive-top` now extends native/imported adaptive preflight through the actual
+native top layer: 5,171 checked samples, 23 top paths and 1,472 top deposition
+intervals. The top checker replays the real predecessor instead of trusting
+cached support, promotes only the 13 completed long adaptive lanes with retained
+part/segment/path/leg provenance, and checks every upper path against those
+immediately preceding strips. Borrowing older bottom support rejects.
+
+The existing solid material checker now supports this internal validated
+continuation, preserving prior bead boxes, E/retraction continuity and globally
+fresh fill IDs. Top source fidelity, native per-path dose, chronology, contact,
+travel, support, machine limits/rates and combined static scene checks all pass
+for the explicit 0.1 mm virtual tip. The original middle-only preflight and
+0.2 mm tip rejection remain unchanged. CSV/firmware and printer-safe claims stay
+blocked; this is bounded software validation, not production machine output.
+
+Local verification: 795 adaptive checks, all 12 standalone CTest groups and all
+38 native cases pass, including fresh native/imported three-layer substrate
+integration. Also made the two inaccessible inherited ASAN wrappers manual-only,
+matching the other upstream templates; fork-owned CI stays enabled.

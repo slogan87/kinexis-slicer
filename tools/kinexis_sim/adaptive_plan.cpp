@@ -5,7 +5,7 @@
 
 namespace kinexis {
 AdaptiveSequence plan_adaptive_sequence(const Machine& machine,const CouponConfig& c,
-    const CouponLayers& layers,double radius,double margin) {
+    const CouponLayers& layers,double radius,double margin,bool deposit_top) {
     auto need=[](bool ok,const char* why) {if(!ok) throw std::invalid_argument(why);};
     need(layers.size()==3 && c.layers==3,"adaptive planner requires three source layers");
     check_adaptive_chain(c,layers[1]);
@@ -99,6 +99,42 @@ AdaptiveSequence plan_adaptive_sequence(const Machine& machine,const CouponConfi
     out.combined.frames=simulate(machine,out.combined.samples);
     out.combined.position_bounds.assign(out.combined.samples.size(),c.position_tolerance);
     out.combined.max_position_error_bound=c.position_tolerance;
+    if(deposit_top) {
+        auto top_config=c;top_config.layers=1;top_config.transition_layers=0;
+        top_config.substrate_thickness+=2*c.layer_height;
+        const auto raw=make_coupon(machine,top_config,layers[2]);
+        int fill_base=0;
+        for(const auto& lane:out.checked.continuation.completed) fill_base=std::max(fill_base,lane.fill_id);
+        Sample s=out.combined.samples.back();s.layer=3;s.kind="lift";
+        s.path_id=s.leg_id=s.fill_id=s.wall_path_id=s.adaptive_part=s.adaptive_segment=s.solid_role=0;
+        s.closing_leg=s.adjacent=false;s.source_width=0;s.volume_scale=1;
+        out.top.samples.push_back(s); // shared, physically identical boundary
+        if(c.retract>0) {
+            s.kind="transition";s.extrusion+=c.retract;
+            append(out.top.samples,s,out.top.samples.back(),false);
+        }
+        s=out.top.samples.back();s.kind="transition";s.pose={};
+        append(out.top.samples,s,out.top.samples.back(),false);
+        s=out.top.samples.back();s.kind="travel";s.tip=raw.samples.front().tip;
+        append(out.top.samples,s,out.top.samples.back(),false);
+        const double e_origin=out.top.samples.back().extrusion;
+        for(size_t i=1;i<raw.samples.size();++i) {
+            auto point=raw.samples[i];point.layer=3;point.extrusion+=e_origin;
+            if(point.fill_id>0) point.fill_id+=fill_base;
+            append(out.top.samples,point,out.top.samples.back(),point.kind=="extrusion");
+        }
+        const size_t boundary=out.combined.samples.size()-1;
+        out.combined.samples.insert(out.combined.samples.end(),out.top.samples.begin()+1,out.top.samples.end());
+        out.combined.frames=simulate(machine,out.combined.samples);
+        out.combined.position_bounds.assign(out.combined.samples.size(),c.position_tolerance);
+        out.top.frames.assign(out.combined.frames.begin()+boundary,out.combined.frames.end());
+        out.top.frames.front().source=out.top.samples.front();
+        out.top.position_bounds.assign(out.top.samples.size(),c.position_tolerance);
+        out.top.max_position_error_bound=c.position_tolerance;
+        out.top.volume=raw.volume;out.top.volume_error_bound=raw.volume_error_bound;
+        out.top_checked=check_adaptive_top(machine,c,layers,out,out.top,radius,margin);
+        out.top_layer_deposited=true;
+    }
     return out;
 }
 }

@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.20)
 project(KinexisSimulation LANGUAGES CXX)
 enable_testing()
-add_library(kinexis_bed bed.cpp gcode.cpp coupon.cpp material.cpp adaptive.cpp adaptive_plan.cpp scene.cpp fit.cpp)
+add_library(kinexis_bed bed.cpp gcode.cpp coupon.cpp material.cpp adaptive.cpp adaptive_plan.cpp adaptive_top.cpp scene.cpp fit.cpp)
 target_compile_features(kinexis_bed PUBLIC cxx_std_17)
 target_include_directories(kinexis_bed PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 add_executable(kinexis-sim main.cpp)
