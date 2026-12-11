@@ -14,7 +14,7 @@
 
 int main(int argc,char** argv) {
     try {
-        if(argc<4) throw std::invalid_argument("usage: kinexis-native-infill MACHINE COUPON SCENE [--object | --object-outline | --object-joined | --object-mixed | --object-dense | --object-dense-wall | --object-solid | --object-solid-stack | --object-solid-volume | --stl INPUT.stl] [--outline | --joined-infill | --mixed | --dense | --dense-wall | --solid | --solid-stack | --solid-volume] [--fit FIT_CONFIG PLANAR_GCODE] [--csv NEW_FILE]");
+        if(argc<4) throw std::invalid_argument("usage: kinexis-native-infill MACHINE COUPON SCENE [--object | --object-outline | --object-joined | --object-mixed | --object-dense | --object-dense-wall | --object-solid | --object-solid-stack | --object-solid-volume | --object-adaptive-check | --stl INPUT.stl] [--outline | --joined-infill | --mixed | --dense | --dense-wall | --solid | --solid-stack | --solid-volume] [--adaptive-check] [--adaptive-top] [--fit FIT_CONFIG PLANAR_GCODE] [--csv NEW_FILE]");
         bool connected=false,fit_requested=false,object_mode=false,perimeters=false,alternate=false,taper=false,outline=false,joined=false,mixed=false,dense=false,dense_wall=false,solid=false,solid_stack=false,solid_volume=false,adaptive=false;
         std::string fit_path,gcode_path,stl_path,csv_path;
         bool adaptive_check=false,adaptive_top=false;
@@ -58,8 +58,10 @@ int main(int argc,char** argv) {
         }
         if(connected && object_mode) throw std::invalid_argument("connected object mode is unsupported");
         if(adaptive_top && !adaptive_check) throw std::invalid_argument("adaptive-top requires adaptive preflight mode");
-        if(adaptive_check && (!object_mode || !csv_path.empty()))
-            throw std::invalid_argument("adaptive preflight requires object/STL input and cannot write motion CSV");
+        if(adaptive_check && !object_mode)
+            throw std::invalid_argument("adaptive preflight requires object/STL input");
+        if(adaptive_check && !csv_path.empty() && !adaptive_top)
+            throw std::invalid_argument("middle-only adaptive preflight cannot write motion CSV; requires --adaptive-top");
         if(adaptive) {
             if(solid_volume) throw std::invalid_argument("adaptive control cannot combine solid-volume");
             solid_volume=true;
@@ -146,6 +148,9 @@ int main(int argc,char** argv) {
                 const auto checked=kinexis::check_substrate_fit(config,planned.history,kinexis::decode_gcode(bytes,fit.home),fit);
                 if(!checked.passed_fit()) throw std::invalid_argument("adaptive first-interface fit failed or unresolved");
             }
+            // Output is created only after complete replay, static scene and actual substrate fit pass.
+            // The writer exclusively creates a new file and removes partial writes on failure.
+            if(!csv_path.empty()) write_motion_csv_new(csv_path,machine,config,planned.combined,true);
             std::cout<<std::setprecision(17)<<"{\"source\":\"libslic3r::PrintObject\",\"adaptive_preflight\":true,\"stl_imported\":"
                      <<(!stl_path.empty()?"true":"false")<<",\"native_segments\":"<<layers[1].size()
                      <<",\"samples\":"<<planned.combined.samples.size()<<",\"deposition_intervals\":"<<planned.checked.intervals
@@ -172,7 +177,8 @@ int main(int argc,char** argv) {
             std::cout<<"],\"top_deposition_intervals\":"<<top_intervals
                      <<",\"top_support_replay_checks\":"<<planned.top_checked.solid_strip_support_checks
                      <<",\"top_layer_deposited\":"<<(planned.top_layer_deposited?"true":"false")
-                     <<",\"motion_csv_written\":false,\"firmware_exported\":false,\"printer_safe\":false}\n";
+                     <<",\"motion_csv_written\":"<<(!csv_path.empty()?"true":"false")
+                     <<",\"firmware_exported\":false,\"printer_safe\":false}\n";
             return 0;
         }
         // Preserve every path, its direction and native order. No filtering or fabricated rows.

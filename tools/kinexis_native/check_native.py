@@ -856,6 +856,103 @@ class NativeInfill(unittest.TestCase):
                 self.assertFalse(r['motion_csv_written']);self.assertFalse(r['firmware_exported']);self.assertFalse(r['printer_safe'])
             self.assertEqual(source.read_bytes(),original)
 
+    def test_native_and_imported_adaptive_checked_csv(self):
+        with tempfile.TemporaryDirectory() as folder:
+            folder=Path(folder);points,faces=box();source=folder/'source.stl'
+            original=binary_stl([(x*.4,y*.5,z/8) for x,y,z in points],faces);source.write_bytes(original)
+            for index,flags in enumerate((['--object-adaptive-check'],['--stl',str(source),'--adaptive-check'])):
+                output=folder/('adaptive '+str(index)+'.csv')
+                result=subprocess.run([EXE,str(FIXTURES/'virtual-bed.machine'),str(FIXTURES/'solid-volume-coupon.cfg'),
+                    str(FIXTURES/'adaptive-preflight.scene'),*flags,'--adaptive-top','--fit',str(FIXTURES/'substrate-fit.cfg'),
+                    str(FIXTURES/'substrate-flat-005.gcode'),'--csv',str(output)],capture_output=True,text=True,timeout=45)
+                self.assertEqual(result.returncode,0,result.stderr);report=json.loads(result.stdout)
+                self.assertTrue(report['motion_csv_written']);self.assertTrue(report['first_interface_fit_checked'])
+                self.assertFalse(report['firmware_exported']);self.assertFalse(report['printer_safe'])
+                with output.open(newline='') as stream:
+                    rows=[{k:v if k=='kind' else float(v) for k,v in row.items()} for row in csv.DictReader(stream)]
+                self.assertEqual(len(rows),report['samples'])
+                sources={(int(p),int(s)):(width,flow) for x,y,u,v,width,flow,p,s in report['source_adaptive']}
+                groups={};top={};layers=set();area=math.pi*1.75**2/4
+                for row in rows:
+                    self.assertTrue(all(math.isfinite(v) for k,v in row.items() if k!='kind'))
+                    self.assertLessEqual(row['position_bound'],.002)
+                    self.assertEqual(row['surface_fraction'],1)
+                    self.assertEqual(row['pitch'],0);self.assertEqual(row['roll'],0)
+                    self.assertAlmostEqual(row['world_z'],row['z']+row['lift'],places=9)
+                    for key in ('axis_U','axis_V','axis_W'): self.assertAlmostEqual(row[key],100+row['lift'],places=9)
+                for a,b in zip(rows,rows[1:]):
+                    dt=b['time']-a['time'];self.assertGreater(dt,0)
+                    for key,limit in [('world_x',100),('world_y',100),('world_z',30),('axis_U',10),('axis_V',10),('axis_W',10),('e',25)]:
+                        self.assertLessEqual(abs(b[key]-a[key])/dt,limit+1e-8)
+                    if b['kind']!='extrusion': continue
+                    layer=int(b['layer']);layers.add(layer)
+                    self.assertAlmostEqual(b['z'],2+.2*layer,places=9)
+                    dose=(b['e']-a['e'])*area
+                    self.assertGreater(dose,0)
+                    self.assertAlmostEqual(dose,math.hypot(b['x']-a['x'],b['y']-a['y'])*b['volume_scale']*.42*.2,places=9)
+                    if layer==2:
+                        key=(int(b['adaptive_part']),int(b['adaptive_segment']))
+                        self.assertGreater(key[0],0);self.assertGreater(key[1],0)
+                        self.assertEqual(b['path_id'],1);self.assertEqual(b['solid_role'],1)
+                        if key not in groups: groups[key]=[a,b,0,b['leg_id']]
+                        group=groups[key];group[1]=b;group[2]+=dose
+                        self.assertEqual(b['leg_id'],group[3])
+                        width,flow=sources[key]
+                        self.assertAlmostEqual(b['source_width'],width,places=9);self.assertAlmostEqual(b['volume_scale'],flow,places=9)
+                    else:
+                        self.assertEqual(b['adaptive_part'],0);self.assertEqual(b['adaptive_segment'],0)
+                        if layer==3:
+                            self.assertEqual(b['solid_role'],2)
+                            top.setdefault(int(b['fill_id']),[a,b,0]);top[int(b['fill_id'])][1]=b;top[int(b['fill_id'])][2]+=dose
+                self.assertEqual(layers,{1,2,3});self.assertEqual(len(groups),25);self.assertEqual(len(top),23)
+                part_doses=[0,0,0]
+                for leg,(key,group) in enumerate(groups.items(),1):
+                    a,b,dose,leg_id=group; x,y,u,v,width,flow,part,segment=report['source_adaptive'][leg-1]
+                    self.assertEqual(key,(part,segment));self.assertEqual(leg_id,leg)
+                    for actual,expected in zip((a['x'],a['y'],b['x'],b['y'],b['source_width'],b['volume_scale']),(x,y,u,v,width,flow)):
+                        self.assertAlmostEqual(actual,expected,places=9)
+                    self.assertAlmostEqual(dose,flow*.42*.2*math.hypot(u-x,v-y),places=8);part_doses[part-1]+=dose
+                for actual,expected in zip(part_doses,report['part_dose_mm3']): self.assertAlmostEqual(actual,expected,places=8)
+                self.assertEqual(list(top),list(range(24,47)))
+                for (a,b,dose),path,expected in zip(top.values(),report['source_top'],report['top_path_dose_mm3']):
+                    x,y,u,v,width,flow=path
+                    for actual,value in zip((a['x'],a['y'],b['x'],b['y'],b['source_width'],b['volume_scale']),(x,y,u,v,width,flow)):
+                        self.assertAlmostEqual(actual,value,places=9)
+                    self.assertAlmostEqual(dose,expected,places=8)
+                original_csv=output.read_bytes()
+                again=subprocess.run(result.args,capture_output=True,text=True,timeout=45)
+                self.assertNotEqual(again.returncode,0);self.assertEqual(again.stdout,'')
+                self.assertIn('exclusively create',again.stderr);self.assertEqual(output.read_bytes(),original_csv)
+            self.assertEqual(source.read_bytes(),original)
+
+    def test_adaptive_csv_rejections_leave_no_partial_output(self):
+        with tempfile.TemporaryDirectory() as folder:
+            folder=Path(folder);output=folder/'motion.csv'
+            base=[EXE,str(FIXTURES/'virtual-bed.machine'),str(FIXTURES/'solid-volume-coupon.cfg'),str(FIXTURES/'adaptive-preflight.scene'),
+                  '--object-adaptive-check','--adaptive-top']
+            fit=['--fit',str(FIXTURES/'substrate-fit.cfg'),str(FIXTURES/'substrate-flat-005.gcode')]
+            bad_fit=folder/'bad-fit.cfg'
+            bad_fit.write_text((FIXTURES/'substrate-fit.cfg').read_text().replace('translation 100 100 0','translation 100 100 1'))
+            uncertain=folder/'uncertain.cfg'
+            uncertain.write_text((FIXTURES/'solid-volume-coupon.cfg').read_text().replace('position_tolerance 0.002','position_tolerance 0.02'))
+            budget=folder/'budget.cfg'
+            budget.write_text((FIXTURES/'solid-volume-coupon.cfg').read_text().replace('material_work_budget 10000000','material_work_budget 1'))
+            scenarios=[(base,[], 'requires --fit'),
+                       (base, ['--fit',str(bad_fit),str(FIXTURES/'substrate-flat-005.gcode')], 'first-interface fit'),
+                       ([*base[:3],str(FIXTURES/'coupon.scene'),*base[4:]],fit,'nonlocal or non-neighbor'),
+                       ([*base[:2],str(uncertain),*base[3:]],fit,'support'),
+                       ([*base[:2],str(budget),*base[3:]],fit,'budget'),
+                       (base[:-1],fit,'requires --adaptive-top')]
+            for command,fit_flags,reason in scenarios:
+                for existing in (False,True):
+                    if existing: output.write_bytes(b'preserve review bytes')
+                    result=subprocess.run([*command,*fit_flags,'--csv',str(output)],capture_output=True,text=True,timeout=45)
+                    self.assertNotEqual(result.returncode,0);self.assertEqual(result.stdout,'');self.assertIn(reason,result.stderr)
+                    if existing: self.assertEqual(output.read_bytes(),b'preserve review bytes');output.unlink()
+                    else: self.assertFalse(output.exists())
+            result=subprocess.run([*base,*fit,'--csv',str(folder/'missing'/'motion.csv')],capture_output=True,text=True,timeout=45)
+            self.assertNotEqual(result.returncode,0);self.assertEqual(result.stdout,'');self.assertFalse((folder/'missing').exists())
+
     def test_adaptive_top_requires_preflight_and_preserves_csv(self):
         result=self.run_case(FIXTURES/'solid-volume-coupon.cfg',('--object-solid-volume','--adaptive-top'))
         self.assertNotEqual(result.returncode,0);self.assertIn('requires adaptive preflight',result.stderr)

@@ -37,7 +37,8 @@ complete. Validation order remains **software → Duet/RRF → Klipper**.
 - [x] Validate planar one-/two-layer solid profiles and a three-layer
       requested-100%-density profile with preceding-layer strip support.
 - [x] Validate adaptive MultiPath geometry: all three native parts and 25 segments,
-      including width changes and connectors. **Adaptive motion is still blocked.**
+      including width changes and connectors. Bounded three-layer motion is checked;
+      production firmware output remains blocked.
 - [x] Export checked diagnostic CSV for supported profiles; preserve existing files
       and reject invalid jobs. This is not production firmware G-code.
 
@@ -126,15 +127,15 @@ The plan copies and transferable patch are updated; no new CI run is claimed.
 - [x] Carry native part, width, flow, path and leg identities through bounded
       native-preflight generated motion and replay, preserving every segment
       and continuous joins. Production export remains separate.
-- [ ] Check every adaptive segment against the immediately preceding completed
+- [x] Check every adaptive segment against the immediately preceding completed
       layer. Allow only qualifying completed lanes to support the next layer.
-- [ ] Validate local connector and neighboring-lane contact against material
+- [x] Validate local connector and neighboring-lane contact against material
       deposited so far; keep unrelated/non-neighbor material collision checks.
-- [ ] Reject broken or reused identities, missing/future support, invalid
+- [x] Reject broken or reused identities, missing/future support, invalid
       landing/departure, excessive uncertainty and unsafe contact.
-- [ ] Enable adaptive checked CSV only after those gates pass. Verify native and
+- [x] Enable adaptive checked CSV only after those gates pass. Verify native and
       imported fixtures, per-part dose/timing, continuity and no partial output.
-- [ ] Run the core/native regressions and fresh-substrate integration; record
+- [x] Run the core/native regressions and fresh-substrate integration; record
       checked artifacts and CI evidence for the completed feature.
 
 ### Then: expand software coverage and integrate the product
@@ -936,3 +937,32 @@ Local verification: 795 adaptive checks, all 12 standalone CTest groups and all
 38 native cases pass, including fresh native/imported three-layer substrate
 integration. Also made the two inaccessible inherited ASAN wrappers manual-only,
 matching the other upstream templates; fork-owned CI stays enabled.
+
+
+## 2026-12-11: complete adaptive diagnostic CSV
+
+Enabled opt-in `--csv NEW_FILE` only for complete `--adaptive-top` native or
+imported adaptive preflight with successful actual substrate fit. Source,
+chronological contact/support, prior-material history, top departure, machine
+limits/rates and combined static scene checks all precede exclusive file
+creation. Middle-only mode still rejects CSV. The 0.1 mm virtual tip remains
+explicit; the unchanged 0.2 mm scene continues to reject connector contact.
+
+The complete ordered diagnostic contains 5,171 samples and retains native
+part/segment metadata in two appended columns, alongside native width/flow,
+path/leg/fill identity, world coordinates and actuator states. Independent
+bottom/top paths use zero adaptive identities. Existing non-adaptive CSV schema
+is unchanged. Firmware output and printer-safe claims remain false.
+
+Native/imported CSV regression controls independently integrate each source
+segment and top-path dose, verify source endpoints/order, identities and machine
+rates, and preserve existing bytes after a fully valid job reaches the writer.
+Rejection controls cover missing fit, bad actual fit, uncertainty, exhausted
+material budgets, default-tip contact, incomplete stacks and missing output
+parents without partial files. Fresh-substrate integration also exercises both
+complete-stack exports. All 40 native cases and all 12 standalone groups pass
+locally, retaining the 795 adaptive checks. Full Windows and cross-platform
+simulation CI are tracked on this increment separately. The preceding top-layer
+commit passed full Windows CI run 48710415766 before merge, and its merged tree
+passed simulation CI run 48715146279. The portable patch and checked local
+CSV/JSON review artifacts are refreshed.
